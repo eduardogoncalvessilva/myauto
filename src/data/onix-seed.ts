@@ -39,6 +39,7 @@ export function createOnixDemoSeed(): GarageData {
       model_url: "/models/onix-2024.glb",
       plate: "ABC-1D23",
       current_km: currentKm,
+      usage_profile: "normal",
       oil_spec: "0W20 Dexos 1 Gen 2/3 (3,75L)",
       tire_pressure_front: "35 PSI",
       tire_pressure_rear: "35 PSI",
@@ -60,6 +61,7 @@ export function createOnixDemoSeed(): GarageData {
         warning_km_threshold: 1000,
         warning_days_threshold: 30,
         estimated_cost: 350,
+        part_code: "ACDelco 19347717 / Tecfil PEL119",
       },
       {
         id: "item-fuel-filter",
@@ -75,6 +77,7 @@ export function createOnixDemoSeed(): GarageData {
         warning_km_threshold: 1000,
         warning_days_threshold: 30,
         estimated_cost: 95,
+        part_code: "ACDelco 93316245 / Tecfil GI50/7",
       },
       {
         id: "item-air-filter",
@@ -90,6 +93,7 @@ export function createOnixDemoSeed(): GarageData {
         warning_km_threshold: 1000,
         warning_days_threshold: 30,
         estimated_cost: 350,
+        part_code: "ACDelco 19347717 / Tecfil PEL119",
       },
       {
         id: "item-spark-plugs",
@@ -104,6 +108,7 @@ export function createOnixDemoSeed(): GarageData {
         last_service_date: monthsAgoIso(36),
         warning_km_threshold: 2000,
         warning_days_threshold: 45,
+        part_code: "NGK SILZKR7B11 / GM 55509110",
       },
       {
         id: "item-coolant",
@@ -205,6 +210,7 @@ export function createOnixDemoSeed(): GarageData {
         warning_km_threshold: 1000,
         warning_days_threshold: 30,
         estimated_cost: 95,
+        part_code: "ACDelco 93316245 / Tecfil GI50/7",
       },
       {
         id: "item-wipers",

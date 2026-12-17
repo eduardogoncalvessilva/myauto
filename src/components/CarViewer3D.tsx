@@ -103,12 +103,14 @@ const STATUS_DOT_STYLES: Record<MaintenanceStatus, string> = {
   ok: "bg-emerald-500",
   warning: "bg-amber-500",
   overdue: "bg-rose-500",
+  to_verify: "bg-indigo-500",
 };
 
 const STATUS_RING_STYLES: Record<MaintenanceStatus, string> = {
   ok: "ring-emerald-400/35",
   warning: "ring-amber-400/45",
   overdue: "ring-rose-500/50",
+  to_verify: "ring-indigo-400/45",
 };
 
 function CameraFocusRig({
@@ -230,6 +232,7 @@ const STATUS_HEX_COLORS: Record<MaintenanceStatus, string> = {
   ok: "#2563eb",
   warning: "#f59e0b",
   overdue: "#f43f5e",
+  to_verify: "#6366f1",
 };
 
 function RegionHighlight({

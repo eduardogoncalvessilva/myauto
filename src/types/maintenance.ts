@@ -6,9 +6,11 @@ export type MaintenanceCategory =
 
 export type HotspotRegion = "engine" | "wheels" | "cabin" | "general";
 
-export type MaintenanceStatus = "ok" | "warning" | "overdue";
+export type MaintenanceStatus = "ok" | "warning" | "overdue" | "to_verify";
 
 export type VehicleType = "car" | "motorcycle";
+
+export type UsageProfile = "normal" | "severe";
 
 export interface Vehicle {
   id: string;
@@ -28,6 +30,7 @@ export interface Vehicle {
   custom_hotspots?: Partial<Record<HotspotRegion, [number, number, number]>>;
   plate: string;
   current_km: number;
+  usage_profile?: UsageProfile;
   oil_spec: string;
   tire_pressure_front: string;
   tire_pressure_rear: string;
@@ -49,6 +52,8 @@ export interface MaintenanceItem {
   warning_km_threshold: number;
   warning_days_threshold: number;
   estimated_cost?: number | null;
+  needs_verification?: boolean;
+  part_code?: string | null;
 }
 
 export interface MaintenanceLog {
@@ -66,6 +71,9 @@ export interface MaintenanceLog {
 
 export interface EvaluatedMaintenanceItem extends MaintenanceItem {
   status: MaintenanceStatus;
+  effectiveIntervalKm: number | null;
+  effectiveIntervalMonths: number | null;
+  isSevereAdjusted: boolean;
   kmRemaining: number | null;
   daysRemaining: number | null;
   nextDueKm: number | null;
@@ -74,6 +82,16 @@ export interface EvaluatedMaintenanceItem extends MaintenanceItem {
   kmProgress: number | null;
   dateProgress: number | null;
   urgencyScore: number;
+}
+
+export interface VehicleHealthScore {
+  score: number; // 0..100
+  label: string;
+  tone: "excellent" | "good" | "attention" | "critical";
+  overdueCount: number;
+  warningCount: number;
+  toVerifyCount: number;
+  okCount: number;
 }
 
 export interface InsuranceReminderConfig {

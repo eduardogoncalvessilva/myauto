@@ -31,6 +31,7 @@ import {
   updateVehicleRemote,
 } from "@/lib/garage-repository";
 import {
+  calculateVehicleHealthScore,
   evaluateAllItems,
   formatKm,
   getTodayIso,
@@ -51,6 +52,7 @@ import type {
   SavedContact,
   SavedPart,
   Vehicle,
+  VehicleHealthScore,
   VehicleType,
 } from "@/types/maintenance";
 
@@ -102,7 +104,8 @@ interface GarageContextValue {
   userEmail: string | null;
   loadingPersonal: boolean;
   evaluatedItems: EvaluatedMaintenanceItem[];
-  counts: { ok: number; warning: number; overdue: number };
+  counts: { ok: number; warning: number; overdue: number; toVerify: number };
+  healthScore: VehicleHealthScore;
   // Multi-vehicle actions
   selectVehicle: (vehicleId: string) => void;
   createVehicle: (input: NewVehicleInput) => Promise<string | null>;
@@ -137,6 +140,10 @@ interface GarageContextValue {
     payload: ServicePayload
   ) => Promise<void>;
   saveItem: (item: MaintenanceItem, isNew: boolean) => Promise<void>;
+  toggleItemVerification: (
+    item: MaintenanceItem,
+    needsVerification: boolean
+  ) => Promise<void>;
   deleteItem: (itemId: string) => Promise<void>;
   saveVehicle: (updated: Vehicle) => Promise<void>;
   authenticate: (userId: string, email: string) => Promise<void>;
@@ -181,12 +188,31 @@ export function GarageProvider({ children }: { children: React.ReactNode }) {
   const [fuelModalOpen, setFuelModalOpen] = useState(false);
 
   useEffect(() => {
+    let active = true;
+
+    const loadPersonalWithRetry = async (uid: string) => {
+      const supabase = getSupabaseClient();
+      try {
+        return await loadPersonalMultiGarage(uid);
+      } catch (firstErr) {
+        // On mobile/PWA wakeup, the access token may have just expired.
+        // Force a refresh via refresh token and retry once before failing.
+        if (supabase) {
+          const { data: refreshed } = await supabase.auth.refreshSession();
+          if (refreshed.session?.user) {
+            return await loadPersonalMultiGarage(refreshed.session.user.id);
+          }
+        }
+        throw firstErr;
+      }
+    };
+
     const init = async () => {
       const currentToday = getTodayIso();
 
       try {
         const rawReads = window.localStorage.getItem(READ_NOTIFICATIONS_KEY);
-        if (rawReads) {
+        if (rawReads && active) {
           setReadNotificationIds(JSON.parse(rawReads) as string[]);
         }
       } catch {
@@ -198,10 +224,12 @@ export function GarageProvider({ children }: { children: React.ReactNode }) {
         const {
           data: { session },
         } = await supabase.auth.getSession();
-        if (session?.user) {
+
+        if (session?.user && active) {
           setLoadingPersonal(true);
           try {
-            const personal = await loadPersonalMultiGarage(session.user.id);
+            const personal = await loadPersonalWithRetry(session.user.id);
+            if (!active) return;
             setTodayIso(currentToday);
             setMultiState(personal);
             setMode("personal");
@@ -209,19 +237,41 @@ export function GarageProvider({ children }: { children: React.ReactNode }) {
             setUserEmail(session.user.email ?? null);
             return;
           } catch {
-            // Fall back to demo
+            // Keep session info if refresh is temporarily offline, only fall back to demo if no state
           } finally {
-            setLoadingPersonal(false);
+            if (active) setLoadingPersonal(false);
           }
         }
       }
 
+      if (!active) return;
       const demo = loadDemoMultiGarage();
       setTodayIso(currentToday);
       setMultiState(demo);
     };
 
     init();
+
+    const supabase = getSupabaseClient();
+    const authSub = supabase?.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      if (event === "TOKEN_REFRESHED" && session?.user) {
+        setUserId(session.user.id);
+        setUserEmail(session.user.email ?? null);
+        setMode("personal");
+      } else if (event === "SIGNED_OUT") {
+        const demo = loadDemoMultiGarage();
+        setMultiState(demo);
+        setMode("demo");
+        setUserId(null);
+        setUserEmail(null);
+      }
+    });
+
+    return () => {
+      active = false;
+      authSub?.data.subscription.unsubscribe();
+    };
   }, []);
 
   const garages = useMemo(() => multiState?.garages ?? [], [multiState]);
@@ -238,14 +288,19 @@ export function GarageProvider({ children }: { children: React.ReactNode }) {
 
   const vehiclesSummary = useMemo<VehicleSummaryItem[]>(() => {
     return garages.map((g) => {
-      const ev = evaluateAllItems(g.items, g.vehicle.current_km, todayIso);
+      const ev = evaluateAllItems(
+        g.items,
+        g.vehicle.current_km,
+        todayIso,
+        g.vehicle.usage_profile ?? "normal"
+      );
       let ok = 0;
       let warning = 0;
       let overdue = 0;
       for (const item of ev) {
         if (item.status === "overdue") overdue++;
         else if (item.status === "warning") warning++;
-        else ok++;
+        else if (item.status === "ok") ok++;
       }
       const totalCost = g.logs.reduce((acc, l) => acc + (l.cost ?? 0), 0);
       return {
@@ -261,22 +316,30 @@ export function GarageProvider({ children }: { children: React.ReactNode }) {
   const evaluatedItems = useMemo(
     () =>
       garage
-        ? evaluateAllItems(garage.items, garage.vehicle.current_km, todayIso)
+        ? evaluateAllItems(
+            garage.items,
+            garage.vehicle.current_km,
+            todayIso,
+            garage.vehicle.usage_profile ?? "normal"
+          )
         : [],
     [garage, todayIso]
   );
 
-  const counts = useMemo(() => {
-    let ok = 0;
-    let warning = 0;
-    let overdue = 0;
-    for (const item of evaluatedItems) {
-      if (item.status === "overdue") overdue++;
-      else if (item.status === "warning") warning++;
-      else ok++;
-    }
-    return { ok, warning, overdue };
-  }, [evaluatedItems]);
+  const healthScore = useMemo(
+    () => calculateVehicleHealthScore(evaluatedItems),
+    [evaluatedItems]
+  );
+
+  const counts = useMemo(
+    () => ({
+      ok: healthScore.okCount,
+      warning: healthScore.warningCount,
+      overdue: healthScore.overdueCount,
+      toVerify: healthScore.toVerifyCount,
+    }),
+    [healthScore]
+  );
 
   const insuranceReminder = useMemo(
     () => garage?.insurance_reminder ?? DEFAULT_INSURANCE,
@@ -797,6 +860,8 @@ export function GarageProvider({ children }: { children: React.ReactNode }) {
         warning_km_threshold: target.warning_km_threshold,
         warning_days_threshold: target.warning_days_threshold,
         estimated_cost: target.estimated_cost ?? null,
+        needs_verification: false,
+        part_code: target.part_code ?? "",
       };
 
       const nextVehicleKm = Math.max(
@@ -884,6 +949,8 @@ export function GarageProvider({ children }: { children: React.ReactNode }) {
             warning_km_threshold: item.warning_km_threshold,
             warning_days_threshold: item.warning_days_threshold,
             estimated_cost: item.estimated_cost ?? null,
+            needs_verification: Boolean(item.needs_verification),
+            part_code: item.part_code ?? "",
           };
           const created = await createItemRemote(payload);
           updateActiveGarage((prev) => ({
@@ -911,6 +978,37 @@ export function GarageProvider({ children }: { children: React.ReactNode }) {
       toast.success(isNew ? "Item criado" : "Item atualizado", {
         description: item.name,
       });
+    },
+    [garage, mode, updateActiveGarage]
+  );
+
+  const toggleItemVerification = useCallback(
+    async (item: MaintenanceItem, needsVerification: boolean) => {
+      if (!garage) return;
+      const nextItem: MaintenanceItem = {
+        ...item,
+        needs_verification: needsVerification,
+      };
+      if (mode === "personal") {
+        const updated = await updateItemRemote(nextItem);
+        updateActiveGarage((prev) => ({
+          ...prev,
+          items: prev.items.map((it) => (it.id === updated.id ? updated : it)),
+        }));
+      } else {
+        updateActiveGarage((prev) => ({
+          ...prev,
+          items: prev.items.map((it) => (it.id === nextItem.id ? nextItem : it)),
+        }));
+      }
+      toast.info(
+        needsVerification ? "Marcado como A verificar" : "Histórico restaurado",
+        {
+          description: needsVerification
+            ? `${item.name} saiu dos alertas de atraso até você conferir ou realizar.`
+            : `${item.name} voltou a contar pelos prazos normais.`,
+        }
+      );
     },
     [garage, mode, updateActiveGarage]
   );
@@ -999,6 +1097,7 @@ export function GarageProvider({ children }: { children: React.ReactNode }) {
         loadingPersonal,
         evaluatedItems,
         counts,
+        healthScore,
         selectVehicle,
         createVehicle,
         deleteVehicle,
@@ -1026,6 +1125,7 @@ export function GarageProvider({ children }: { children: React.ReactNode }) {
         updateKm,
         registerService,
         saveItem,
+        toggleItemVerification,
         deleteItem,
         saveVehicle,
         authenticate,

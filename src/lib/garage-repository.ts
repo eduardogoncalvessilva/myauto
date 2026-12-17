@@ -78,6 +78,7 @@ function normalizeVehicle(v: VehicleRow): Vehicle {
     custom_hotspots: v.custom_hotspots ?? undefined,
     plate: v.plate ?? "",
     current_km: Number(v.current_km ?? 0),
+    usage_profile: v.usage_profile === "severe" ? "severe" : "normal",
     oil_spec: v.oil_spec ?? "",
     tire_pressure_front: v.tire_pressure_front ?? "",
     tire_pressure_rear: v.tire_pressure_rear ?? "",
@@ -95,6 +96,8 @@ function normalizeItem(item: MaintenanceItem): MaintenanceItem {
     warning_km_threshold: Number(item.warning_km_threshold ?? 1000),
     warning_days_threshold: Number(item.warning_days_threshold ?? 30),
     estimated_cost: toNumberOrNull(item.estimated_cost),
+    needs_verification: Boolean(item.needs_verification),
+    part_code: item.part_code ?? "",
   };
 }
 
@@ -220,6 +223,7 @@ export async function loadPersonalMultiGarage(
         model_url: seed.vehicle.model_url,
         plate: "",
         current_km: 0,
+        usage_profile: "normal",
         oil_spec: seed.vehicle.oil_spec,
         tire_pressure_front: seed.vehicle.tire_pressure_front,
         tire_pressure_rear: seed.vehicle.tire_pressure_rear,
@@ -254,6 +258,8 @@ export async function loadPersonalMultiGarage(
       warning_km_threshold: item.warning_km_threshold,
       warning_days_threshold: item.warning_days_threshold,
       estimated_cost: item.estimated_cost ?? null,
+      needs_verification: Boolean(item.needs_verification),
+      part_code: item.part_code ?? "",
     }));
 
     const { error: itemsErr } = await supabase
@@ -434,6 +440,7 @@ export async function updateVehicleRemote(vehicle: Vehicle): Promise<Vehicle> {
       model_rotation: vehicle.model_rotation ?? null,
       custom_hotspots: vehicle.custom_hotspots ?? null,
       current_km: vehicle.current_km,
+      usage_profile: vehicle.usage_profile ?? "normal",
       oil_spec: vehicle.oil_spec,
       tire_pressure_front: vehicle.tire_pressure_front,
       tire_pressure_rear: vehicle.tire_pressure_rear,
@@ -480,6 +487,8 @@ export async function createItemRemote(
     .insert({
       ...item,
       estimated_cost: item.estimated_cost ?? null,
+      needs_verification: Boolean(item.needs_verification),
+      part_code: item.part_code ?? "",
     })
     .select()
     .single();
@@ -508,6 +517,8 @@ export async function updateItemRemote(
       warning_km_threshold: item.warning_km_threshold,
       warning_days_threshold: item.warning_days_threshold,
       estimated_cost: item.estimated_cost ?? null,
+      needs_verification: Boolean(item.needs_verification),
+      part_code: item.part_code ?? "",
     })
     .eq("id", item.id)
     .select()

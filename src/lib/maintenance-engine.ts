@@ -4,6 +4,8 @@ import type {
   MaintenanceCategory,
   MaintenanceItem,
   MaintenanceStatus,
+  UsageProfile,
+  VehicleHealthScore,
 } from "@/types/maintenance";
 
 export const CATEGORY_LABELS: Record<MaintenanceCategory, string> = {
@@ -24,6 +26,21 @@ export const STATUS_LABELS: Record<MaintenanceStatus, string> = {
   ok: "Em dia",
   warning: "Atenção",
   overdue: "Vencido",
+  to_verify: "A verificar",
+};
+
+const CATEGORY_HEALTH_WEIGHTS: Record<MaintenanceCategory, number> = {
+  motor: 3.0,
+  pneus_freios: 2.8,
+  eletrica_cabine: 1.5,
+  documentacao: 1.2,
+};
+
+const STATUS_HEALTH_FACTOR: Record<MaintenanceStatus, number> = {
+  ok: 1.0,
+  warning: 0.6,
+  to_verify: 0.5,
+  overdue: 0.0,
 };
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
@@ -59,22 +76,66 @@ export function getTodayIso(): string {
 export function evaluateMaintenanceItem(
   item: MaintenanceItem,
   currentKm: number,
-  referenceDateIso: string = getTodayIso()
+  referenceDateIso: string = getTodayIso(),
+  usageProfile: UsageProfile = "normal"
 ): EvaluatedMaintenanceItem {
+  const isSevereAdjusted =
+    usageProfile === "severe" && item.category !== "documentacao";
+
+  const effectiveIntervalKm =
+    item.interval_km !== null
+      ? isSevereAdjusted
+        ? Math.max(500, Math.round(item.interval_km * 0.5))
+        : item.interval_km
+      : null;
+
+  const effectiveIntervalMonths =
+    item.interval_months !== null
+      ? isSevereAdjusted
+        ? Math.max(1, Math.ceil(item.interval_months * 0.5))
+        : item.interval_months
+      : null;
+
+  // 4th status: "to_verify" (used-car onboarding / unknown history)
+  if (item.needs_verification) {
+    return {
+      ...item,
+      status: "to_verify",
+      effectiveIntervalKm,
+      effectiveIntervalMonths,
+      isSevereAdjusted,
+      kmRemaining: null,
+      daysRemaining: null,
+      nextDueKm: null,
+      nextDueDate: null,
+      dueReason: null,
+      kmProgress: null,
+      dateProgress: null,
+      urgencyScore: 2500,
+    };
+  }
+
   const nextDueKm =
-    item.interval_km !== null ? item.last_service_km + item.interval_km : null;
+    effectiveIntervalKm !== null
+      ? item.last_service_km + effectiveIntervalKm
+      : null;
   const kmRemaining = nextDueKm !== null ? nextDueKm - currentKm : null;
 
   const nextDueDate =
-    item.interval_months !== null
-      ? addMonthsIso(item.last_service_date, item.interval_months)
+    effectiveIntervalMonths !== null
+      ? addMonthsIso(item.last_service_date, effectiveIntervalMonths)
       : null;
   const daysRemaining =
     nextDueDate !== null ? diffDays(referenceDateIso, nextDueDate) : null;
 
   const kmProgress =
-    item.interval_km !== null && item.interval_km > 0
-      ? Math.max(0, Math.round(((currentKm - item.last_service_km) / item.interval_km) * 100))
+    effectiveIntervalKm !== null && effectiveIntervalKm > 0
+      ? Math.max(
+          0,
+          Math.round(
+            ((currentKm - item.last_service_km) / effectiveIntervalKm) * 100
+          )
+        )
       : null;
 
   let dateProgress: number | null = null;
@@ -104,8 +165,9 @@ export function evaluateMaintenanceItem(
 
   const rank: Record<MaintenanceStatus, number> = {
     ok: 0,
-    warning: 1,
-    overdue: 2,
+    to_verify: 1,
+    warning: 2,
+    overdue: 3,
   };
 
   const status: MaintenanceStatus =
@@ -120,7 +182,12 @@ export function evaluateMaintenanceItem(
     } else {
       const kmPct = kmProgress ?? 0;
       const datePct = dateProgress ?? 0;
-      dueReason = Math.abs(kmPct - datePct) <= 5 ? "both" : kmPct > datePct ? "km" : "date";
+      dueReason =
+        Math.abs(kmPct - datePct) <= 5
+          ? "both"
+          : kmPct > datePct
+            ? "km"
+            : "date";
     }
   } else if (kmRemaining !== null) {
     dueReason = "km";
@@ -130,12 +197,16 @@ export function evaluateMaintenanceItem(
 
   // Higher urgencyScore = needs attention sooner
   const maxProgress = Math.max(kmProgress ?? 0, dateProgress ?? 0);
-  const statusWeight = status === "overdue" ? 10000 : status === "warning" ? 5000 : 0;
+  const statusWeight =
+    status === "overdue" ? 10000 : status === "warning" ? 5000 : 0;
   const urgencyScore = statusWeight + maxProgress;
 
   return {
     ...item,
     status,
+    effectiveIntervalKm,
+    effectiveIntervalMonths,
+    isSevereAdjusted,
     kmRemaining,
     daysRemaining,
     nextDueKm,
@@ -150,11 +221,63 @@ export function evaluateMaintenanceItem(
 export function evaluateAllItems(
   items: MaintenanceItem[],
   currentKm: number,
-  referenceDateIso: string = getTodayIso()
+  referenceDateIso: string = getTodayIso(),
+  usageProfile: UsageProfile = "normal"
 ): EvaluatedMaintenanceItem[] {
   return items
-    .map((item) => evaluateMaintenanceItem(item, currentKm, referenceDateIso))
+    .map((item) =>
+      evaluateMaintenanceItem(item, currentKm, referenceDateIso, usageProfile)
+    )
     .sort((a, b) => b.urgencyScore - a.urgencyScore);
+}
+
+export function calculateVehicleHealthScore(
+  items: EvaluatedMaintenanceItem[]
+): VehicleHealthScore {
+  let okCount = 0;
+  let warningCount = 0;
+  let overdueCount = 0;
+  let toVerifyCount = 0;
+
+  let totalWeight = 0;
+  let earnedWeight = 0;
+
+  for (const item of items) {
+    if (item.status === "ok") okCount++;
+    else if (item.status === "warning") warningCount++;
+    else if (item.status === "overdue") overdueCount++;
+    else if (item.status === "to_verify") toVerifyCount++;
+
+    const weight = CATEGORY_HEALTH_WEIGHTS[item.category] ?? 1.5;
+    totalWeight += weight;
+    earnedWeight += weight * (STATUS_HEALTH_FACTOR[item.status] ?? 1.0);
+  }
+
+  const score =
+    totalWeight > 0 ? Math.round((earnedWeight / totalWeight) * 100) : 100;
+
+  let label = "Excelente";
+  let tone: VehicleHealthScore["tone"] = "excellent";
+  if (score < 40) {
+    label = "Crítico";
+    tone = "critical";
+  } else if (score < 65) {
+    label = "Requer atenção";
+    tone = "attention";
+  } else if (score < 85) {
+    label = "Bom";
+    tone = "good";
+  }
+
+  return {
+    score,
+    label,
+    tone,
+    overdueCount,
+    warningCount,
+    toVerifyCount,
+    okCount,
+  };
 }
 
 export function getHotspotWorstStatus(
@@ -164,6 +287,7 @@ export function getHotspotWorstStatus(
   const regionItems = items.filter((item) => item.region_hotspot === region);
   if (regionItems.some((item) => item.status === "overdue")) return "overdue";
   if (regionItems.some((item) => item.status === "warning")) return "warning";
+  if (regionItems.some((item) => item.status === "to_verify")) return "to_verify";
   return "ok";
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { SlidersHorizontal, Trash2 } from "lucide-react";
+import { HelpCircle, SlidersHorizontal, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -35,6 +35,13 @@ const DEFAULT_HOTSPOT_BY_CATEGORY: Record<MaintenanceCategory, HotspotRegion> = 
   pneus_freios: "wheels",
   eletrica_cabine: "cabin",
   documentacao: "general",
+};
+
+const PART_CODE_PLACEHOLDER: Record<MaintenanceCategory, string> = {
+  motor: "Ex: Filtro ACDelco 19347717 / Vela NGK",
+  pneus_freios: "Ex: Pneu 185/65 R15 / Pastilha Cobreq",
+  eletrica_cabine: "Ex: Bateria 60Ah / Palheta 24\" e 16\"",
+  documentacao: "Ex: Nº da apólice ou código de referência",
 };
 
 export function ItemModal({
@@ -82,6 +89,10 @@ export function ItemModal({
       ? String(item.estimated_cost)
       : ""
   );
+  const [needsVerification, setNeedsVerification] = useState(
+    Boolean(item?.needs_verification)
+  );
+  const [partCode, setPartCode] = useState(item?.part_code ?? "");
   const [error, setError] = useState<string | null>(null);
 
   const handleCategoryChange = (nextCategory: MaintenanceCategory) => {
@@ -143,6 +154,8 @@ export function ItemModal({
         parsedEstimated >= 0
           ? Number(parsedEstimated.toFixed(2))
           : null,
+      needs_verification: needsVerification,
+      part_code: partCode.trim(),
     };
 
     onSave(payload, isNew);
@@ -231,6 +244,19 @@ export function ItemModal({
             />
           </div>
 
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+              Código / Referência da peça{" "}
+              <span className="text-slate-400">(opcional)</span>
+            </label>
+            <Input
+              type="text"
+              placeholder={PART_CODE_PLACEHOLDER[category]}
+              value={partCode}
+              onChange={(e) => setPartCode(e.target.value)}
+            />
+          </div>
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
@@ -259,32 +285,70 @@ export function ItemModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-                Último serviço (Km)
-              </label>
-              <Input
-                type="number"
-                min={0}
-                required
-                value={lastServiceKm}
-                onChange={(e) => setLastServiceKm(e.target.value)}
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-                Último serviço (Data)
-              </label>
-              <Input
-                type="date"
-                required
-                value={lastServiceDate}
-                onChange={(e) => setLastServiceDate(e.target.value)}
-              />
-            </div>
+          {/* Quick toggle: "Não sei quando foi feito" (Used-car onboarding) */}
+          <div className="rounded-2xl bg-[#F8F9FA] p-3.5 dark:bg-[#131722]">
+            <button
+              type="button"
+              onClick={() => setNeedsVerification((v) => !v)}
+              className="flex w-full items-center justify-between gap-3 text-left cursor-pointer"
+            >
+              <span className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100">
+                <HelpCircle
+                  className={`h-4 w-4 shrink-0 ${
+                    needsVerification ? "text-indigo-600 dark:text-indigo-400" : "text-slate-400"
+                  }`}
+                />
+                Não sei quando foi feito (marcar como A verificar)
+              </span>
+              <span
+                className={`inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition ${
+                  needsVerification ? "bg-indigo-600" : "bg-slate-300 dark:bg-slate-700"
+                }`}
+              >
+                <span
+                  className={`h-4 w-4 rounded-full bg-white transition-transform ${
+                    needsVerification ? "translate-x-4" : "translate-x-0"
+                  }`}
+                />
+              </span>
+            </button>
+            {needsVerification && (
+              <p className="mt-2 text-[11px] leading-relaxed text-indigo-700 dark:text-indigo-300">
+                Ideal para carro usado sem histórico. O item fica com status{" "}
+                <strong>A verificar</strong> sem gerar atrasos falsos até você
+                registrar o serviço.
+              </p>
+            )}
           </div>
+
+          {!needsVerification && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                  Último serviço (Km)
+                </label>
+                <Input
+                  type="number"
+                  min={0}
+                  required
+                  value={lastServiceKm}
+                  onChange={(e) => setLastServiceKm(e.target.value)}
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                  Último serviço (Data)
+                </label>
+                <Input
+                  type="date"
+                  required
+                  value={lastServiceDate}
+                  onChange={(e) => setLastServiceDate(e.target.value)}
+                />
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>

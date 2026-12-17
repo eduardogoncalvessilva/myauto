@@ -6,6 +6,8 @@ import {
   Car,
   Check,
   CheckCircle2,
+  Flame,
+  Gauge,
   Palette,
   RotateCcw,
   Save,
@@ -27,7 +29,7 @@ import {
   deleteCustomModelBlob,
   saveCustomModelBlob,
 } from "@/lib/model-storage";
-import type { Vehicle } from "@/types/maintenance";
+import type { UsageProfile, Vehicle } from "@/types/maintenance";
 
 function VehicleProfileForm({
   vehicle,
@@ -45,6 +47,9 @@ function VehicleProfileForm({
   const [oilSpec, setOilSpec] = useState(vehicle.oil_spec);
   const [tireFront, setTireFront] = useState(vehicle.tire_pressure_front);
   const [tireRear, setTireRear] = useState(vehicle.tire_pressure_rear);
+  const [usageProfile, setUsageProfile] = useState<UsageProfile>(
+    vehicle.usage_profile ?? "normal"
+  );
   const [notes, setNotes] = useState(vehicle.notes);
   const [glbAnalysis, setGlbAnalysis] = useState<GlbAnalysisResult | null>(
     null
@@ -90,6 +95,7 @@ function VehicleProfileForm({
       oil_spec: oilSpec.trim(),
       tire_pressure_front: tireFront.trim(),
       tire_pressure_rear: tireRear.trim(),
+      usage_profile: usageProfile,
       notes: notes.trim(),
       updated_at: new Date().toISOString(),
     });
@@ -213,6 +219,80 @@ function VehicleProfileForm({
                 onChange={(e) => setTireRear(e.target.value)}
                 className="border-0 bg-[#F8F9FA] dark:bg-[#131722]"
               />
+            </div>
+          </div>
+
+          {/* Usage Profile Toggle: Normal vs Severe */}
+          <div className="space-y-3 rounded-2xl bg-white p-4 sm:p-5 dark:bg-[#1B202E]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                <Flame className="h-4 w-4 text-amber-500" />
+                Perfil de Uso do Veículo
+              </div>
+              <Badge
+                variant={usageProfile === "severe" ? "warning" : "success"}
+              >
+                {usageProfile === "severe"
+                  ? "Intervalos mecânicos 50%"
+                  : "Intervalos padrão do manual"}
+              </Badge>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => setUsageProfile("normal")}
+                className={`flex items-start gap-3 rounded-2xl border p-3.5 text-left transition cursor-pointer ${
+                  usageProfile === "normal"
+                    ? "border-blue-600 bg-blue-50/70 dark:border-blue-500 dark:bg-blue-500/15"
+                    : "border-transparent bg-[#F8F9FA] hover:border-slate-200 dark:bg-[#131722]"
+                }`}
+              >
+                <Gauge
+                  className={`mt-0.5 h-4 w-4 shrink-0 ${
+                    usageProfile === "normal"
+                      ? "text-blue-600 dark:text-blue-400"
+                      : "text-slate-400"
+                  }`}
+                />
+                <div>
+                  <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                    Uso Normal
+                  </p>
+                  <p className="mt-0.5 text-[11px] leading-snug text-slate-500">
+                    Trajetos mistos ou rodovia. Mantém os intervalos padrão do
+                    manual.
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setUsageProfile("severe")}
+                className={`flex items-start gap-3 rounded-2xl border p-3.5 text-left transition cursor-pointer ${
+                  usageProfile === "severe"
+                    ? "border-amber-500 bg-amber-50/80 dark:border-amber-500 dark:bg-amber-500/15"
+                    : "border-transparent bg-[#F8F9FA] hover:border-slate-200 dark:bg-[#131722]"
+                }`}
+              >
+                <Flame
+                  className={`mt-0.5 h-4 w-4 shrink-0 ${
+                    usageProfile === "severe"
+                      ? "text-amber-600 dark:text-amber-400"
+                      : "text-slate-400"
+                  }`}
+                />
+                <div>
+                  <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                    Uso Severo
+                  </p>
+                  <p className="mt-0.5 text-[11px] leading-snug text-slate-500">
+                    Trânsito pesado, trajetos curtos (&lt;10 km) ou poeira.
+                    Reduz pela metade os ciclos de óleo, filtros e revisões
+                    (documentação permanece anual).
+                  </p>
+                </div>
+              </button>
             </div>
           </div>
 

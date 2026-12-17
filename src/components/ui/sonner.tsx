@@ -1,12 +1,26 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 
 export function Toaster({ theme = "light", ...props }: ToasterProps) {
+  const [isMobile, setIsMobile] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(max-width: 767px)");
+    const update = () => setIsMobile(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
   return (
     <Sonner
       theme={theme}
-      position="bottom-right"
+      position={isMobile ? "top-center" : "bottom-right"}
+      duration={2600}
+      offset={isMobile ? 14 : 20}
       richColors
       closeButton
       toastOptions={{

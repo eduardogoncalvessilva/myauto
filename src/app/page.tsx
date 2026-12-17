@@ -7,8 +7,10 @@ import {
   ArrowUpRight,
   Car,
   CheckCircle2,
+  Flame,
   Fuel,
   Gauge,
+  HelpCircle,
   History,
   ShieldAlert,
   Wrench,
@@ -30,11 +32,35 @@ import type { HotspotRegion, MaintenanceStatus } from "@/types/maintenance";
 
 const STATUS_BADGE_VARIANT: Record<
   MaintenanceStatus,
-  "success" | "warning" | "danger"
+  "success" | "warning" | "danger" | "verify"
 > = {
   ok: "success",
   warning: "warning",
   overdue: "danger",
+  to_verify: "verify",
+};
+
+const HEALTH_TONE_STYLES = {
+  excellent: {
+    stroke: "#10b981",
+    text: "text-emerald-600 dark:text-emerald-400",
+    pill: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
+  },
+  good: {
+    stroke: "#2563eb",
+    text: "text-blue-600 dark:text-blue-400",
+    pill: "bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300",
+  },
+  attention: {
+    stroke: "#f59e0b",
+    text: "text-amber-600 dark:text-amber-400",
+    pill: "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
+  },
+  critical: {
+    stroke: "#f43f5e",
+    text: "text-rose-600 dark:text-rose-400",
+    pill: "bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300",
+  },
 };
 
 export default function OverviewPage() {
@@ -42,6 +68,7 @@ export default function OverviewPage() {
     garage,
     evaluatedItems,
     counts,
+    healthScore,
     updateKm,
     saveVehicle,
     openServiceModal,
@@ -209,6 +236,13 @@ export default function OverviewPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <Link href="/manutencoes">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-semibold tabular-nums transition hover:opacity-90 ${HEALTH_TONE_STYLES[healthScore.tone].pill}`}
+            >
+              Saúde {healthScore.score}/100
+            </span>
+          </Link>
           <Link href="/manutencoes?status=overdue">
             <Badge variant={counts.overdue > 0 ? "danger" : "default"}>
               <ShieldAlert className="h-3.5 w-3.5" />
@@ -221,13 +255,28 @@ export default function OverviewPage() {
               {counts.warning} Atenção
             </Badge>
           </Link>
+          {counts.toVerify > 0 && (
+            <Link href="/manutencoes?status=to_verify">
+              <Badge variant="verify">
+                <HelpCircle className="h-3.5 w-3.5" />
+                {counts.toVerify} A verificar
+              </Badge>
+            </Link>
+          )}
           <Link href="/manutencoes?status=ok">
             <Badge variant="success">
               <CheckCircle2 className="h-3.5 w-3.5" />
               {counts.ok} Em dia
             </Badge>
           </Link>
-          <Badge>{garage.vehicle.transmission}</Badge>
+          {garage.vehicle.usage_profile === "severe" && (
+            <Link href="/veiculo">
+              <Badge variant="warning">
+                <Flame className="h-3.5 w-3.5" />
+                Uso severo
+              </Badge>
+            </Link>
+          )}
         </div>
       </section>
 
@@ -326,15 +375,17 @@ export default function OverviewPage() {
 
                     <div className="mt-2 flex items-center justify-between gap-2">
                       <span className="text-[11px] tabular-nums text-slate-500">
-                        {item.kmRemaining !== null
-                          ? item.kmRemaining <= 0
-                            ? `Passou ${formatKm(Math.abs(item.kmRemaining))}`
-                            : `Faltam ${formatKm(item.kmRemaining)}`
-                          : item.daysRemaining !== null
-                            ? item.daysRemaining <= 0
-                              ? `Venceu há ${Math.abs(item.daysRemaining)}d`
-                              : `Faltam ${item.daysRemaining}d`
-                            : ""}
+                        {item.status === "to_verify"
+                          ? "Histórico não confirmado"
+                          : item.kmRemaining !== null
+                            ? item.kmRemaining <= 0
+                              ? `Passou ${formatKm(Math.abs(item.kmRemaining))}`
+                              : `Faltam ${formatKm(item.kmRemaining)}`
+                            : item.daysRemaining !== null
+                              ? item.daysRemaining <= 0
+                                ? `Venceu há ${Math.abs(item.daysRemaining)}d`
+                                : `Faltam ${item.daysRemaining}d`
+                              : ""}
                       </span>
 
                       <button
@@ -413,6 +464,62 @@ export default function OverviewPage() {
                 Odômetro atualizado e prazos recalculados!
               </p>
             )}
+
+            {/* Weighted Vehicle Health Score (0-100) */}
+            <div className="flex items-center gap-4 rounded-2xl bg-white p-4 dark:bg-[#1B202E]">
+              <div className="relative flex h-16 w-16 shrink-0 items-center justify-center">
+                <svg
+                  viewBox="0 0 64 64"
+                  className="h-16 w-16 -rotate-90"
+                  aria-hidden="true"
+                >
+                  <circle
+                    cx="32"
+                    cy="32"
+                    r="26"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="6"
+                    className="text-slate-100 dark:text-slate-800"
+                  />
+                  <circle
+                    cx="32"
+                    cy="32"
+                    r="26"
+                    fill="none"
+                    stroke={HEALTH_TONE_STYLES[healthScore.tone].stroke}
+                    strokeWidth="6"
+                    strokeLinecap="round"
+                    strokeDasharray={2 * Math.PI * 26}
+                    strokeDashoffset={
+                      2 * Math.PI * 26 * (1 - healthScore.score / 100)
+                    }
+                  />
+                </svg>
+                <span className="absolute text-base font-bold tabular-nums text-slate-950 dark:text-white">
+                  {healthScore.score}
+                </span>
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Score de Saúde
+                  </p>
+                  <span
+                    className={`text-xs font-semibold ${HEALTH_TONE_STYLES[healthScore.tone].text}`}
+                  >
+                    {healthScore.label}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Ponderado por criticidade (motor e freios têm maior peso).
+                  {counts.toVerify > 0
+                    ? ` ${counts.toVerify} ${counts.toVerify === 1 ? "item" : "itens"} a verificar.`
+                    : ""}
+                </p>
+              </div>
+            </div>
 
             <div className="grid grid-cols-2 gap-3">
               <Link
@@ -521,15 +628,17 @@ export default function OverviewPage() {
                     {topActionItem.name}
                   </p>
                   <p className="mt-0.5 text-xs tabular-nums text-slate-500">
-                    {topActionItem.kmRemaining !== null
-                      ? topActionItem.kmRemaining <= 0
-                        ? `Passou ${formatKm(Math.abs(topActionItem.kmRemaining))}`
-                        : `Faltam ${formatKm(topActionItem.kmRemaining)}`
-                      : topActionItem.daysRemaining !== null
-                        ? topActionItem.daysRemaining <= 0
-                          ? `Venceu há ${Math.abs(topActionItem.daysRemaining)} dias`
-                          : `Faltam ${topActionItem.daysRemaining} dias`
-                        : ""}
+                    {topActionItem.status === "to_verify"
+                      ? "Histórico não confirmado — inspecionar na oficina"
+                      : topActionItem.kmRemaining !== null
+                        ? topActionItem.kmRemaining <= 0
+                          ? `Passou ${formatKm(Math.abs(topActionItem.kmRemaining))}`
+                          : `Faltam ${formatKm(topActionItem.kmRemaining)}`
+                        : topActionItem.daysRemaining !== null
+                          ? topActionItem.daysRemaining <= 0
+                            ? `Venceu há ${Math.abs(topActionItem.daysRemaining)} dias`
+                            : `Faltam ${topActionItem.daysRemaining} dias`
+                          : ""}
                   </p>
                 </div>
                 <Button

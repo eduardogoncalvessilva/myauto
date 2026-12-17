@@ -23,6 +23,7 @@ create table if not exists public.vehicles (
   custom_hotspots jsonb,
   plate text not null default '',
   current_km integer not null default 0 check (current_km >= 0),
+  usage_profile text not null default 'normal' check (usage_profile in ('normal', 'severe')),
   oil_spec text not null default '0W20 Dexos 1 Gen 2/3 (3,75L)',
   tire_pressure_front text not null default '35 PSI',
   tire_pressure_rear text not null default '35 PSI',
@@ -46,7 +47,9 @@ create table if not exists public.maintenance_items (
   last_service_date date not null,
   warning_km_threshold integer not null default 1000 check (warning_km_threshold >= 0),
   warning_days_threshold integer not null default 30 check (warning_days_threshold >= 0),
-  estimated_cost numeric(10, 2) check (estimated_cost is null or estimated_cost >= 0)
+  estimated_cost numeric(10, 2) check (estimated_cost is null or estimated_cost >= 0),
+  needs_verification boolean not null default false,
+  part_code text not null default ''
 );
 
 -- 3. Tabela de Histórico de Serviços

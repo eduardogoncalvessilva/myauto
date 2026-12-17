@@ -200,9 +200,9 @@ export function buildNotifications(
     }
   }
 
-  // 3. Manutenções vencidas ou em atenção
+  // 3. Manutenções vencidas ou em atenção (itens "A verificar" não geram alerta falso de vencimento)
   for (const item of evaluatedItems) {
-    if (item.status === "ok") continue;
+    if (item.status === "ok" || item.status === "to_verify") continue;
 
     const parts: string[] = [];
     if (item.kmRemaining !== null) {

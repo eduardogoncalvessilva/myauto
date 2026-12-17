@@ -90,21 +90,46 @@ Para manter o produto enxuto e sustentável, ficam fora do escopo imediato:
 
 ---
 
-### 5.3. v2 — Evoluções Futuras
+### 5.3. v1.6 — Gestão Real & Inteligência de Manutenção (Implementado)
 
+1. **Abastecimento Rápido & Consumo Real:**
+   - Cadastro em ~5 segundos com suporte nativo a **Mistura Flex** (ex.: R\$ 100 = R\$ 50 Gasolina + R\$ 50 Etanol) **sem exigir litros**, atualização automática do odômetro e aba dedicada em `/historico` (`R$/km` e `km/L` em tanque cheio).
+2. **Previsão de Gastos nas Manutenções:**
+   - Campo opcional `estimated_cost` por item e card de resumo em `/manutencoes` separando **Imediato (Vencidos)** e **Em breve (Atenção)**.
+3. **Guia de Peças & Contatos de Emergência (`/veiculo`):**
+   - Lista de peças compatíveis com cópia em 1 clique e contatos de emergência/oficina (Guincho 24h, Mecânico, Borracheiro, Seguradora) com atalhos diretos `tel:` e WhatsApp.
+4. **Quarto Status de Manutenção — "A verificar" (Onboarding de Carro Usado):**
+   - Novo status `to_verify` para itens sem histórico comprovado (ação rápida **"Não sei quando foi feito"** em 1 toque no card e no modal de edição), sem forjar datas antigas nem distorcer alertas/gráficos de atraso real. Limpa automaticamente ao registrar o serviço.
+5. **Toggle de Uso Normal vs. Uso Severo (`/veiculo`):**
+   - Seletor `usage_profile` (`normal` | `severe`). Em *Uso Severo*, reduz automaticamente pela metade (`50%`) os intervalos de **Motor e Fluidos**, **Pneus e Freios** e **Elétrica e Cabine**, preservando **Documentação** (`100%`).
+6. **Código / Referência de Peça em cada Item:**
+   - Campo opcional `part_code` em `MaintenanceItem` com exibição em pill e botão de **Copiar** em 1 clique no card de manutenção.
+7. **Botão "Resumo para a Oficina" (WhatsApp):**
+   - Modal em `/manutencoes` que gera texto limpo e copiável (com abertura direta no WhatsApp ou envio para mecânico salvo) listando especificações obrigatórias (`oil_spec`, calibragem) e itens *Vencidos*, *Atenção* e *A verificar* com seus códigos de peça.
+8. **Score de Saúde do Veículo (0 a 100):**
+   - Índice visual único com anel circular na Visão Geral 3D (`/`) ponderado por criticidade (`Motor: 3.0`, `Pneus e Freios: 2.8`, `Elétrica e Cabine: 1.5`, `Documentação: 1.2`).
+
+---
+
+### 5.4. v2 — Evoluções Futuras (Roadmap)
+
+- **Comparativo de Orçamentos por Serviço:** salvar 2–3 orçamentos de oficinas diferentes para o mesmo item de manutenção, destacar o menor preço e aprovar/registrar direto em `/historico`.
+- **Checklist Pré-Viagem:** conferência rápida antes de pegar estrada (pneus, estepe, fluidos, palhetas, documentos).
+- **Custo Total por Km (TCO completo):** consolidar manutenção + combustível + seguro + impostos em custo mensal e por km rodado.
 - Sincronização 100% automática com **Google Calendar API** (OAuth 2.0 no Modo Pessoal).
-- Controle de abastecimento (km/L + atualização automática do odômetro + gráfico de consumo).
-- Upload de notas fiscais e documentos (Supabase Storage).
+- Upload de notas fiscais, documentos e modelos `.glb` customizados no **Supabase Storage**.
 - Alertas ativos externos por e-mail ou Telegram.
 
 ---
 
 ## 6. Modelo de Dados Conceitual
 
-- **`Vehicle`**: `id`, `owner_id`, `vehicle_type` (`car` | `motorcycle`), `name`, `brand`, `model`, `trim`, `year`, `engine`, `transmission`, `color`, `paint_hex`, `plate`, `current_km`, `oil_spec`, `tire_pressure_front`, `tire_pressure_rear`, `model_url`, `model_storage_key`, `notes`, `updated_at`
-- **`MaintenanceItem`**: `id`, `vehicle_id`, `name`, `category` (`motor` | `pneus_freios` | `eletrica_cabine` | `documentacao`), `region_hotspot` (`engine` | `wheels` | `cabin` | `general`), `description`, `interval_km`, `interval_months`, `last_service_km`, `last_service_date`, `warning_km_threshold`, `warning_days_threshold`
+- **`Vehicle`**: `id`, `owner_id`, `vehicle_type` (`car` | `motorcycle`), `name`, `brand`, `model`, `trim`, `year`, `engine`, `transmission`, `color`, `paint_hex`, `plate`, `current_km`, `usage_profile` (`normal` | `severe`), `oil_spec`, `tire_pressure_front`, `tire_pressure_rear`, `model_url`, `model_rotation`, `custom_hotspots`, `insurance_reminder`, `custom_reminders`, `notes`, `updated_at`
+- **`MaintenanceItem`**: `id`, `vehicle_id`, `name`, `category` (`motor` | `pneus_freios` | `eletrica_cabine` | `documentacao`), `region_hotspot` (`engine` | `wheels` | `cabin` | `general`), `description`, `interval_km`, `interval_months`, `last_service_km`, `last_service_date`, `warning_km_threshold`, `warning_days_threshold`, `estimated_cost`, `needs_verification`, `part_code`
 - **`MaintenanceLog`**: `id`, `vehicle_id`, `item_id`, `item_name`, `service_date`, `service_km`, `cost`, `location`, `notes`, `created_at`
-- **`CustomReminder`** *(v1.5)*: `id`, `vehicle_id`, `title`, `due_date` | `due_day`, `recurrence` (`once` | `monthly` | `yearly`), `warning_days_before`, `amount`, `notes`, `enabled`
+- **`FuelLog`**: `id`, `vehicle_id`, `date`, `odometer_km`, `fuel_kind` (`gasoline` | `ethanol` | `flex_mix`), `total_amount`, `gasoline_amount`, `ethanol_amount`, `price_per_liter`, `liters`, `full_tank`, `station`, `notes`
+- **`SavedPart`**: `id`, `vehicle_id`, `name`, `code`, `notes`
+- **`SavedContact`**: `id`, `vehicle_id`, `name`, `role`, `phone`, `notes`
 
 ---
 

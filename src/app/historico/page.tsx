@@ -40,6 +40,7 @@ export default function HistoryPage() {
   const { garage, fuelLogs, deleteFuelLog, setFuelModalOpen, todayIso } =
     useGarage();
   const [period, setPeriod] = useState<HistoryPeriod>("all");
+  const [activeTab, setActiveTab] = useState<string>("services");
   const [chartsOpen, setChartsOpen] = useState(true);
 
   const cutoffIso = useMemo(() => {
@@ -210,7 +211,7 @@ export default function HistoryPage() {
         </div>
       </div>
 
-      <Tabs defaultValue="services" className="space-y-6">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <TabsList>
             <TabsTrigger value="services">
@@ -223,21 +224,23 @@ export default function HistoryPage() {
             </TabsTrigger>
           </TabsList>
 
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => setChartsOpen((prev) => !prev)}
-            className="h-9 rounded-full px-3.5"
-          >
-            <BarChart3 className="h-3.5 w-3.5" />
-            {chartsOpen ? "Ocultar gráficos" : "Mostrar gráficos"}
-            {chartsOpen ? (
-              <ChevronUp className="h-3.5 w-3.5 text-slate-500" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
-            )}
-          </Button>
+          {activeTab === "services" && totalCost > 0 && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setChartsOpen((prev) => !prev)}
+              className="h-9 rounded-full px-3.5"
+            >
+              <BarChart3 className="h-3.5 w-3.5" />
+              {chartsOpen ? "Ocultar gráficos" : "Mostrar gráficos"}
+              {chartsOpen ? (
+                <ChevronUp className="h-3.5 w-3.5 text-slate-500" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
+              )}
+            </Button>
+          )}
         </div>
 
         {/* Tab 1: Maintenance Services */}
