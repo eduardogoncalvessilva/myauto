@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useId } from "react";
 import { cn } from "@/lib/utils";
 
 interface MyAutoLogoProps {
@@ -10,6 +10,8 @@ interface MyAutoLogoProps {
 }
 
 export function MyAutoMark({ className }: { className?: string }) {
+  const gradId = useId();
+
   return (
     <svg
       viewBox="0 0 64 64"
@@ -23,7 +25,7 @@ export function MyAutoMark({ className }: { className?: string }) {
     >
       <defs>
         <linearGradient
-          id="myauto-mark-grad"
+          id={gradId}
           x1="6"
           y1="4"
           x2="58"
@@ -35,7 +37,7 @@ export function MyAutoMark({ className }: { className?: string }) {
           <stop offset="100%" stopColor="#1D4ED8" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" rx="16" fill="url(#myauto-mark-grad)" />
+      <rect width="64" height="64" rx="16" fill={`url(#${gradId})`} />
       {/* Top steering-wheel crest arc */}
       <path
         d="M22.2 21.2C24.8 18.7 28.2 17.3 32 17.3C35.8 17.3 39.2 18.7 41.8 21.2C40.1 22.3 38.4 23 36.7 23.4C35.3 22.4 33.7 21.8 32 21.8C30.3 21.8 28.7 22.4 27.3 23.4C25.6 23 23.9 22.3 22.2 21.2Z"

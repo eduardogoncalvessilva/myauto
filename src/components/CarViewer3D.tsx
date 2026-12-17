@@ -117,6 +117,7 @@ function CameraFocusRig({
   resetSignal,
   rotateDirection,
   controlsRef,
+  cancelTransitionRef,
   onTransitionState,
 }: {
   selectedHotspot: HotspotRegion | null;
@@ -124,6 +125,7 @@ function CameraFocusRig({
   resetSignal: number;
   rotateDirection: -1 | 0 | 1;
   controlsRef: React.RefObject<OrbitControlsImpl | null>;
+  cancelTransitionRef: React.RefObject<(() => void) | null>;
   onTransitionState: (animating: boolean) => void;
 }) {
   const { camera, size, invalidate } = useThree();
@@ -131,6 +133,19 @@ function CameraFocusRig({
   const desiredPos = useRef(new THREE.Vector3(...HERO_CAMERA.position));
   const desiredTarget = useRef(new THREE.Vector3(...HERO_CAMERA.target));
   const isTransitioning = useRef(false);
+
+  // Expose cancel callback for OrbitControls onStart (works regardless of mount order)
+  useEffect(() => {
+    cancelTransitionRef.current = () => {
+      if (isTransitioning.current) {
+        isTransitioning.current = false;
+        onTransitionState(false);
+      }
+    };
+    return () => {
+      cancelTransitionRef.current = null;
+    };
+  }, [cancelTransitionRef, onTransitionState]);
 
   // Kick-start R3F frame loop whenever rotation direction changes
   useEffect(() => {
@@ -770,6 +785,7 @@ export function CarViewer3D({
   );
   const containerRef = useRef<HTMLDivElement | null>(null);
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
+  const cancelTransitionRef = useRef<(() => void) | null>(null);
 
   const isIdbModel = Boolean(modelUrl && modelUrl.startsWith(IDB_PREFIX));
   const resolvedModelUrl = isIdbModel ? idbResolvedUrl : modelUrl;
@@ -1287,6 +1303,7 @@ export function CarViewer3D({
             resetSignal={resetSignal}
             rotateDirection={activeDirection}
             controlsRef={controlsRef}
+            cancelTransitionRef={cancelTransitionRef}
             onTransitionState={setIsAnimatingCamera}
           />
 
@@ -1298,10 +1315,10 @@ export function CarViewer3D({
             autoRotate={shouldAutoRotate}
             autoRotateSpeed={activeDirection === -1 ? -0.75 : 0.75}
             minDistance={2.8}
-            maxDistance={6.8}
+            maxDistance={10}
             minPolarAngle={Math.PI / 7}
             maxPolarAngle={Math.PI / 2.05}
-            target={HERO_CAMERA.target}
+            onStart={() => cancelTransitionRef.current?.()}
           />
         </Canvas>
       </WebGLErrorBoundary>
