@@ -4,12 +4,17 @@ import React, { useMemo, useState } from "react";
 import {
   Award,
   BarChart3,
+  Check,
+  Compass,
   ExternalLink,
   Fuel,
+  Link2,
+  Loader2,
   LocateFixed,
   MapPin,
   Pencil,
   Plus,
+  Search,
   Trash2,
   TrendingUp,
   X,
@@ -40,6 +45,10 @@ import { useGarage } from "@/context/GarageContext";
 import {
   buildMapsDirectionsUrl,
   computeStationAnalytics,
+  geocodeCityOsm,
+  type OsmGasStationResult,
+  parseGoogleMapsCoords,
+  searchNearbyOsmStations,
   STATION_BRANDS,
 } from "@/lib/fuel-analytics";
 import {
@@ -80,8 +89,19 @@ export default function GasStationsPage() {
   const [notes, setNotes] = useState("");
   const [latitude, setLatitude] = useState<number | null>(null);
   const [longitude, setLongitude] = useState<number | null>(null);
+  const [mapsLinkInput, setMapsLinkInput] = useState("");
   const [capturingGps, setCapturingGps] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  // OpenStreetMap discovery panel state
+  const [discoverOpen, setDiscoverOpen] = useState(false);
+  const [discoverCityQuery, setDiscoverCityQuery] = useState("");
+  const [discoverLoading, setDiscoverLoading] = useState(false);
+  const [discoverResults, setDiscoverResults] = useState<OsmGasStationResult[]>(
+    []
+  );
+  const [discoverError, setDiscoverError] = useState<string | null>(null);
+  const [addedOsmIds, setAddedOsmIds] = useState<string[]>([]);
 
   const analytics = useMemo(
     () =>
@@ -145,6 +165,7 @@ export default function GasStationsPage() {
     setNotes("");
     setLatitude(null);
     setLongitude(null);
+    setMapsLinkInput("");
     setFormOpen(false);
   };
 
@@ -157,7 +178,107 @@ export default function GasStationsPage() {
     setNotes(station.notes);
     setLatitude(station.latitude ?? null);
     setLongitude(station.longitude ?? null);
+    setMapsLinkInput("");
     setFormOpen(true);
+  };
+
+  const handleMapsLinkChange = (raw: string) => {
+    setMapsLinkInput(raw);
+    const parsed = parseGoogleMapsCoords(raw);
+    if (parsed) {
+      setLatitude(parsed.lat);
+      setLongitude(parsed.lng);
+      toast.success("Coordenadas extraídas do link!", {
+        description: `${parsed.lat}, ${parsed.lng}`,
+      });
+    }
+  };
+
+  const handleDiscoverByGps = () => {
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      toast.error("GPS não disponível neste dispositivo.");
+      return;
+    }
+    setDiscoverLoading(true);
+    setDiscoverError(null);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const found = await searchNearbyOsmStations(
+            pos.coords.latitude,
+            pos.coords.longitude,
+            5000
+          );
+          setDiscoverResults(found);
+          if (found.length === 0) {
+            setDiscoverError(
+              "Nenhum posto encontrado no OpenStreetMap em um raio de 5 km. Tente buscar pelo nome da cidade ou colar o link do Google Maps."
+            );
+          }
+        } catch {
+          setDiscoverError(
+            "Serviço do OpenStreetMap indisponível no momento. Você pode cadastrar colando o link do Google Maps."
+          );
+        } finally {
+          setDiscoverLoading(false);
+        }
+      },
+      () => {
+        setDiscoverLoading(false);
+        setDiscoverError(
+          "Permissão de GPS negada. Digite o nome da sua cidade abaixo para buscar."
+        );
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
+
+  const handleDiscoverByCity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!discoverCityQuery.trim()) return;
+    setDiscoverLoading(true);
+    setDiscoverError(null);
+    try {
+      const geo = await geocodeCityOsm(discoverCityQuery.trim());
+      if (!geo) {
+        setDiscoverResults([]);
+        setDiscoverError(
+          "Cidade não encontrada. Tente incluir o estado (ex: Campinas, SP)."
+        );
+        return;
+      }
+      const found = await searchNearbyOsmStations(
+        geo.lat,
+        geo.lng,
+        7000,
+        discoverCityQuery.trim()
+      );
+      setDiscoverResults(found);
+      if (found.length === 0) {
+        setDiscoverError(
+          "Nenhum posto mapeado no OpenStreetMap nessa região. Você pode cadastrar colando o link do Google Maps."
+        );
+      }
+    } catch {
+      setDiscoverError(
+        "Erro ao consultar o OpenStreetMap agora. Tente novamente ou cole o link do Google Maps."
+      );
+    } finally {
+      setDiscoverLoading(false);
+    }
+  };
+
+  const handleAddFromOsm = async (osm: OsmGasStationResult) => {
+    await addGasStation({
+      name: osm.name,
+      brand: osm.brand,
+      city: osm.city,
+      neighborhood: osm.neighborhood,
+      notes: osm.street ? `Endereço: ${osm.street}` : "",
+      latitude: osm.latitude,
+      longitude: osm.longitude,
+    });
+    setAddedOsmIds((prev) => [...prev, osm.osmId]);
   };
 
   const handleCaptureGps = () => {
@@ -235,6 +356,15 @@ export default function GasStationsPage() {
           <Button
             type="button"
             variant="secondary"
+            onClick={() => setDiscoverOpen((prev) => !prev)}
+            className="flex-1 rounded-2xl sm:flex-none"
+          >
+            <Compass className="h-4 w-4 text-blue-600" />
+            Buscar na cidade
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
             onClick={() => openFuelModalWithStation(null)}
             className="flex-1 rounded-2xl sm:flex-none"
           >
@@ -251,13 +381,145 @@ export default function GasStationsPage() {
                 setFormOpen(true);
               }
             }}
-            className="flex-1 sm:flex-none"
+            className="w-full sm:w-auto"
           >
             <Plus className="h-4 w-4" />
             Novo Posto
           </Button>
         </div>
       </div>
+
+      {/* OpenStreetMap Nearby / City Discovery Card */}
+      {discoverOpen && (
+        <Card>
+          <CardHeader>
+            <div>
+              <div className="flex items-center gap-2">
+                <Compass className="h-4 w-4 text-blue-600" />
+                <CardTitle>Descobrir Postos na Cidade (OpenStreetMap)</CardTitle>
+              </div>
+              <p className="mt-1 text-xs text-slate-500">
+                Busca gratuita com coordenadas GPS já preenchidas. Se faltar
+                algum posto, cadastre manualmente colando o link do Google Maps.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDiscoverOpen(false)}
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-slate-500 hover:text-slate-900 dark:bg-[#1B202E] cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={discoverLoading}
+                onClick={handleDiscoverByGps}
+                className="rounded-2xl bg-white hover:bg-blue-50 dark:bg-[#1B202E]"
+              >
+                {discoverLoading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <LocateFixed className="h-4 w-4 text-emerald-600" />
+                )}
+                Perto de mim (GPS)
+              </Button>
+
+              <form
+                onSubmit={handleDiscoverByCity}
+                className="flex flex-1 items-center gap-2"
+              >
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <Input
+                    type="text"
+                    placeholder="Ou digite sua cidade (ex: Sorocaba, SP)..."
+                    value={discoverCityQuery}
+                    onChange={(e) => setDiscoverCityQuery(e.target.value)}
+                    className="border-0 bg-white pl-10 dark:bg-[#1B202E]"
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={discoverLoading}
+                  className="h-11 rounded-2xl px-4"
+                >
+                  Buscar
+                </Button>
+              </form>
+            </div>
+
+            {discoverError && (
+              <p className="rounded-2xl bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+                {discoverError}
+              </p>
+            )}
+
+            {discoverResults.length > 0 && (
+              <div className="grid max-h-72 grid-cols-1 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2">
+                {discoverResults.map((osm) => {
+                  const alreadyAdded =
+                    addedOsmIds.includes(osm.osmId) ||
+                    gasStations.some(
+                      (s) =>
+                        s.name.toLowerCase() === osm.name.toLowerCase() ||
+                        (typeof s.latitude === "number" &&
+                          typeof s.longitude === "number" &&
+                          Math.abs(s.latitude - osm.latitude) < 0.0005 &&
+                          Math.abs(s.longitude - osm.longitude) < 0.0005)
+                    );
+                  const distLabel =
+                    osm.distanceMeters < 1000
+                      ? `${osm.distanceMeters} m`
+                      : `${(osm.distanceMeters / 1000).toFixed(1)} km`;
+
+                  return (
+                    <div
+                      key={osm.osmId}
+                      className="flex items-center justify-between gap-3 rounded-2xl bg-white p-3.5 dark:bg-[#1B202E]"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold text-slate-900 dark:text-white">
+                          {osm.name}
+                        </p>
+                        <p className="truncate text-[11px] text-slate-500">
+                          {[osm.brand, osm.neighborhood, distLabel]
+                            .filter(Boolean)
+                            .join(" • ")}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={alreadyAdded ? "secondary" : "default"}
+                        disabled={alreadyAdded}
+                        onClick={() => void handleAddFromOsm(osm)}
+                        className="h-8 shrink-0 rounded-xl px-3 text-xs"
+                      >
+                        {alreadyAdded ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                            Salvo
+                          </>
+                        ) : (
+                          <>
+                            <Plus className="h-3.5 w-3.5" />
+                            Adicionar
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Add / Edit Station Form */}
       {formOpen && (
@@ -331,6 +593,25 @@ export default function GasStationsPage() {
                     value={neighborhood}
                     onChange={(e) => setNeighborhood(e.target.value)}
                     className="border-0 bg-white dark:bg-[#1B202E]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                  Link do Google Maps ou coordenadas{" "}
+                  <span className="text-slate-400">
+                    (opcional — extrai GPS exato)
+                  </span>
+                </label>
+                <div className="relative">
+                  <Link2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <Input
+                    type="text"
+                    placeholder="Cole o link do Google Maps ou -22.9055, -47.0608"
+                    value={mapsLinkInput}
+                    onChange={(e) => handleMapsLinkChange(e.target.value)}
+                    className="border-0 bg-white pl-10 text-xs dark:bg-[#1B202E]"
                   />
                 </div>
               </div>

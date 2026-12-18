@@ -340,3 +340,209 @@ export function buildMapsDirectionsUrl(station: GasStation): string | null {
   if (!query) return null;
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
 }
+
+/**
+ * Extracts latitude/longitude from Google Maps URLs or raw "lat, lng" strings.
+ * Supports:
+ * - Place pin: !3d-22.9055!4d-47.0608 (highest precision)
+ * - Viewport: @-22.9055,-47.0608
+ * - Query: ?q=-22.9055,-47.0608 or query=-22.9055,-47.0608
+ * - Raw coords: -22.9055, -47.0608
+ */
+export function parseGoogleMapsCoords(
+  input: string
+): { lat: number; lng: number } | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  const isValidCoord = (lat: number, lng: number) =>
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lng >= -180 &&
+    lng <= 180;
+
+  // 1. Place pin (!3dLAT!4dLNG)
+  const pinMatch = trimmed.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/);
+  if (pinMatch) {
+    const lat = Number(pinMatch[1]);
+    const lng = Number(pinMatch[2]);
+    if (isValidCoord(lat, lng)) {
+      return { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
+    }
+  }
+
+  // 2. Viewport (@LAT,LNG)
+  const atMatch = trimmed.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
+  if (atMatch) {
+    const lat = Number(atMatch[1]);
+    const lng = Number(atMatch[2]);
+    if (isValidCoord(lat, lng)) {
+      return { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
+    }
+  }
+
+  // 3. Query param (q=LAT,LNG or query=LAT,LNG or ll=LAT,LNG)
+  const queryMatch = trimmed.match(
+    /(?:q|query|ll)=(-?\d+\.\d+)(?:,|%2C)\s*(-?\d+\.\d+)/i
+  );
+  if (queryMatch) {
+    const lat = Number(queryMatch[1]);
+    const lng = Number(queryMatch[2]);
+    if (isValidCoord(lat, lng)) {
+      return { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
+    }
+  }
+
+  // 4. Raw "lat, lng" pair
+  const rawMatch = trimmed.match(/^(-?\d+\.\d+)\s*[,;\s]\s*(-?\d+\.\d+)$/);
+  if (rawMatch) {
+    const lat = Number(rawMatch[1]);
+    const lng = Number(rawMatch[2]);
+    if (isValidCoord(lat, lng)) {
+      return { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
+    }
+  }
+
+  return null;
+}
+
+export interface OsmGasStationResult {
+  osmId: string;
+  name: string;
+  brand: string;
+  city: string;
+  neighborhood: string;
+  street: string;
+  latitude: number;
+  longitude: number;
+  distanceMeters: number;
+}
+
+function normalizeOsmBrand(rawBrand?: string, rawName?: string): string {
+  const combined = `${rawBrand ?? ""} ${rawName ?? ""}`.toLowerCase();
+  if (combined.includes("shell")) return "Shell";
+  if (combined.includes("ipiranga")) return "Ipiranga";
+  if (
+    combined.includes("petrobras") ||
+    combined.includes("vibra") ||
+    /\bbr\b/.test(combined)
+  ) {
+    return "Petrobras (BR)";
+  }
+  if (/\bale\b/.test(combined)) return "Ale";
+  return rawBrand ? "Outra" : "Bandeira Branca";
+}
+
+export async function geocodeCityOsm(
+  cityQuery: string
+): Promise<{ lat: number; lng: number; displayName: string } | null> {
+  const q = cityQuery.trim();
+  if (!q) return null;
+  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q=${encodeURIComponent(q)}`;
+  const res = await fetch(url, {
+    headers: { Accept: "application/json" },
+  });
+  if (!res.ok) return null;
+  const data = (await res.json()) as Array<{
+    lat: string;
+    lon: string;
+    display_name: string;
+  }>;
+  if (!data || data.length === 0) return null;
+  return {
+    lat: Number(data[0].lat),
+    lng: Number(data[0].lon),
+    displayName: data[0].display_name,
+  };
+}
+
+interface OverpassElement {
+  type: string;
+  id: number;
+  lat?: number;
+  lon?: number;
+  center?: { lat: number; lon: number };
+  tags?: Record<string, string>;
+}
+
+export async function searchNearbyOsmStations(
+  lat: number,
+  lng: number,
+  radiusMeters: number = 5000,
+  fallbackCity: string = ""
+): Promise<OsmGasStationResult[]> {
+  const query = `[out:json][timeout:12];(node["amenity"="fuel"](around:${radiusMeters},${lat},${lng});way["amenity"="fuel"](around:${radiusMeters},${lat},${lng}););out center 35;`;
+  const endpoints = [
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+  ];
+
+  let elements: OverpassElement[] = [];
+  let lastErr: unknown = null;
+
+  for (const endpoint of endpoints) {
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: `data=${encodeURIComponent(query)}`,
+      });
+      if (!res.ok) continue;
+      const json = (await res.json()) as { elements?: OverpassElement[] };
+      elements = json.elements ?? [];
+      lastErr = null;
+      break;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  if (lastErr && elements.length === 0) {
+    throw new Error("Não foi possível consultar o OpenStreetMap agora.");
+  }
+
+  const results: OsmGasStationResult[] = [];
+  for (const el of elements) {
+    const elLat = el.lat ?? el.center?.lat;
+    const elLng = el.lon ?? el.center?.lon;
+    if (typeof elLat !== "number" || typeof elLng !== "number") continue;
+
+    const tags = el.tags ?? {};
+    const brand = normalizeOsmBrand(tags.brand, tags.name);
+    const street = tags["addr:street"] ?? "";
+    const neighborhood =
+      tags["addr:suburb"] ?? tags["addr:neighbourhood"] ?? "";
+    const city = tags["addr:city"] ?? fallbackCity;
+
+    let displayName = tags.name?.trim() || "";
+    if (!displayName) {
+      displayName =
+        brand !== "Bandeira Branca" && brand !== "Outra"
+          ? `Posto ${brand}${street ? ` (${street})` : ""}`
+          : street
+            ? `Posto ${street}`
+            : "Posto de Combustível";
+    } else if (street && displayName.length < 22 && !displayName.toLowerCase().includes(street.toLowerCase())) {
+      // Disambiguate same-brand stations (e.g., two "Posto Ipiranga" in the same city)
+      displayName = `${displayName} — ${street}`;
+    }
+
+    results.push({
+      osmId: `${el.type}-${el.id}`,
+      name: displayName,
+      brand,
+      city,
+      neighborhood: neighborhood || street,
+      street,
+      latitude: Number(elLat.toFixed(6)),
+      longitude: Number(elLng.toFixed(6)),
+      distanceMeters: Math.round(distanceMeters(lat, lng, elLat, elLng)),
+    });
+  }
+
+  return results
+    .sort((a, b) => a.distanceMeters - b.distanceMeters)
+    .slice(0, 20);
+}
