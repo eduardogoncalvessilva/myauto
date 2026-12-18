@@ -132,6 +132,18 @@ export interface AppNotification {
 
 export type FuelKind = "gasoline" | "ethanol" | "flex_mix";
 
+export interface GasStation {
+  id: string;
+  name: string;
+  brand: string;
+  city: string;
+  neighborhood: string;
+  notes: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  created_at?: string;
+}
+
 export interface FuelLog {
   id: string;
   vehicle_id: string;
@@ -145,6 +157,7 @@ export interface FuelLog {
   liters?: number | null; // optional (or auto-calculated)
   full_tank: boolean;
   station: string;
+  station_id?: string | null;
   notes: string;
 }
 
@@ -177,4 +190,5 @@ export interface GarageData {
 export interface MultiGarageState {
   activeVehicleId: string;
   garages: GarageData[];
+  gas_stations?: GasStation[];
 }

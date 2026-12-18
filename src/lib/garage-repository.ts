@@ -1,10 +1,14 @@
-import { createOnixDemoSeed } from "@/data/onix-seed";
+import {
+  createDemoGasStationsSeed,
+  createOnixDemoSeed,
+} from "@/data/onix-seed";
 import { createDemoMotorcycleSeed } from "@/data/vehicle-templates";
 import { getSupabaseClient } from "@/lib/supabase";
 import type {
   CustomReminder,
   FuelLog,
   GarageData,
+  GasStation,
   InsuranceReminderConfig,
   MaintenanceItem,
   MaintenanceLog,
@@ -42,6 +46,7 @@ function createInitialDemoMultiState(): MultiGarageState {
   return {
     activeVehicleId: onix.vehicle.id,
     garages: [onix, moto],
+    gas_stations: createDemoGasStationsSeed(),
   };
 }
 
@@ -120,7 +125,22 @@ function normalizeFuelLog(log: FuelLog): FuelLog {
     liters: toNumberOrNull(log.liters),
     full_tank: Boolean(log.full_tank),
     station: log.station ?? "",
+    station_id: log.station_id ?? null,
     notes: log.notes ?? "",
+  };
+}
+
+function normalizeGasStation(s: GasStation): GasStation {
+  return {
+    id: s.id,
+    name: s.name,
+    brand: s.brand ?? "",
+    city: s.city ?? "",
+    neighborhood: s.neighborhood ?? "",
+    notes: s.notes ?? "",
+    latitude: toNumberOrNull(s.latitude),
+    longitude: toNumberOrNull(s.longitude),
+    created_at: s.created_at,
   };
 }
 
@@ -139,6 +159,8 @@ export function loadDemoMultiGarage(): MultiGarageState {
             ...g,
             vehicle: normalizeVehicle(g.vehicle),
           })),
+          gas_stations:
+            parsed.gas_stations ?? createDemoGasStationsSeed(),
         };
         return normalized;
       }
@@ -275,6 +297,7 @@ export async function loadPersonalMultiGarage(
     { data: allFuelLogs, error: fuelErr },
     { data: allParts, error: partsErr },
     { data: allContacts, error: contactsErr },
+    { data: allStations, error: stationsErr },
   ] = await Promise.all([
     supabase
       .from("maintenance_items")
@@ -301,6 +324,11 @@ export async function loadPersonalMultiGarage(
       .select("*")
       .in("vehicle_id", vehicleIds)
       .order("created_at", { ascending: false }),
+    supabase
+      .from("gas_stations")
+      .select("*")
+      .eq("owner_id", userId)
+      .order("name", { ascending: true }),
   ]);
 
   if (itemsErr) throw itemsErr;
@@ -308,12 +336,16 @@ export async function loadPersonalMultiGarage(
   if (fuelErr) throw fuelErr;
   if (partsErr) throw partsErr;
   if (contactsErr) throw contactsErr;
+  if (stationsErr) throw stationsErr;
 
   const itemsList = ((allItems ?? []) as MaintenanceItem[]).map(normalizeItem);
   const logsList = ((allLogs ?? []) as MaintenanceLog[]).map(normalizeLog);
   const fuelList = ((allFuelLogs ?? []) as FuelLog[]).map(normalizeFuelLog);
   const partsList = (allParts ?? []) as SavedPartRow[];
   const contactsList = (allContacts ?? []) as SavedContactRow[];
+  const stationsList = ((allStations ?? []) as GasStation[]).map(
+    normalizeGasStation
+  );
 
   const garages: GarageData[] = vehicles.map((v) => ({
     vehicle: normalizeVehicle(v),
@@ -341,6 +373,7 @@ export async function loadPersonalMultiGarage(
   return {
     activeVehicleId: garages[0].vehicle.id,
     garages,
+    gas_stations: stationsList,
   };
 }
 
@@ -576,6 +609,7 @@ export async function createFuelLogRemote(
       liters: log.liters ?? null,
       full_tank: log.full_tank,
       station: log.station,
+      station_id: log.station_id ?? null,
       notes: log.notes,
     })
     .select()
@@ -664,6 +698,69 @@ export async function deleteSavedContactRemote(
     .from("saved_contacts")
     .delete()
     .eq("id", contactId);
+
+  if (error) throw error;
+}
+
+export async function createGasStationRemote(
+  userId: string,
+  station: Omit<GasStation, "id" | "created_at">
+): Promise<GasStation> {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error("Supabase não configurado.");
+
+  const { data, error } = await supabase
+    .from("gas_stations")
+    .insert({
+      owner_id: userId,
+      name: station.name,
+      brand: station.brand,
+      city: station.city,
+      neighborhood: station.neighborhood,
+      notes: station.notes,
+      latitude: station.latitude ?? null,
+      longitude: station.longitude ?? null,
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) throw error;
+  return normalizeGasStation(data as GasStation);
+}
+
+export async function updateGasStationRemote(
+  station: GasStation
+): Promise<GasStation> {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error("Supabase não configurado.");
+
+  const { data, error } = await supabase
+    .from("gas_stations")
+    .update({
+      name: station.name,
+      brand: station.brand,
+      city: station.city,
+      neighborhood: station.neighborhood,
+      notes: station.notes,
+      latitude: station.latitude ?? null,
+      longitude: station.longitude ?? null,
+    })
+    .eq("id", station.id)
+    .select("*")
+    .single();
+
+  if (error || !data) throw error;
+  return normalizeGasStation(data as GasStation);
+}
+
+export async function deleteGasStationRemote(stationId: string): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error("Supabase não configurado.");
+
+  const { error } = await supabase
+    .from("gas_stations")
+    .delete()
+    .eq("id", stationId);
 
   if (error) throw error;
 }

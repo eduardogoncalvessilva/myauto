@@ -7,6 +7,7 @@ import {
   Bike,
   Car,
   CarFront,
+  Fuel,
   History,
   LayoutGrid,
   Lock,
@@ -66,6 +67,10 @@ const NAV_ITEMS = [
   },
 ];
 
+const DESKTOP_EXTRA_NAV = [
+  { href: "/postos", label: "Postos", shortLabel: "Postos", icon: Fuel },
+];
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -95,6 +100,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     fuelModalOpen,
     setFuelModalOpen,
     addFuelLog,
+    gasStations,
+    addGasStation,
+    preselectedStationId,
   } = useGarage();
 
   const toggleTheme = (dark: boolean) => {
@@ -126,7 +134,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <nav className="flex flex-col gap-2">
-            {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+            {[...NAV_ITEMS, ...DESKTOP_EXTRA_NAV].map(({ href, label, icon: Icon }) => {
               const isActive =
                 href === "/" ? pathname === "/" : pathname.startsWith(href);
               return (
@@ -422,6 +430,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {garage && fuelModalOpen && (
         <FuelModal
           currentKm={garage.vehicle.current_km}
+          gasStations={gasStations}
+          initialStationId={preselectedStationId}
+          onCreateStation={addGasStation}
           onClose={() => setFuelModalOpen(false)}
           onSubmit={addFuelLog}
         />

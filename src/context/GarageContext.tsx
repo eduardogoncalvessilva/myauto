@@ -12,12 +12,14 @@ import { toast } from "sonner";
 import { createDefaultItemsForVehicle } from "@/data/vehicle-templates";
 import {
   createFuelLogRemote,
+  createGasStationRemote,
   createItemRemote,
   createLogRemote,
   createSavedContactRemote,
   createSavedPartRemote,
   createVehicleRemote,
   deleteFuelLogRemote,
+  deleteGasStationRemote,
   deleteItemRemote,
   deleteSavedContactRemote,
   deleteSavedPartRemote,
@@ -26,6 +28,7 @@ import {
   loadPersonalMultiGarage,
   resetDemoMultiGarage,
   saveDemoMultiGarage,
+  updateGasStationRemote,
   updateItemRemote,
   updateVehicleRemindersRemote,
   updateVehicleRemote,
@@ -45,6 +48,7 @@ import type {
   EvaluatedMaintenanceItem,
   FuelLog,
   GarageData,
+  GasStation,
   InsuranceReminderConfig,
   MaintenanceItem,
   MaintenanceLog,
@@ -121,10 +125,18 @@ interface GarageContextValue {
   customReminders: CustomReminder[];
   addCustomReminder: (reminder: Omit<CustomReminder, "id">) => void;
   deleteCustomReminder: (id: string) => void;
-  // Fuel, Parts & Contacts
+  // Fuel, Gas Stations, Parts & Contacts
   fuelLogs: FuelLog[];
   addFuelLog: (log: Omit<FuelLog, "id" | "vehicle_id">) => Promise<void>;
   deleteFuelLog: (id: string) => void;
+  gasStations: GasStation[];
+  addGasStation: (
+    station: Omit<GasStation, "id" | "created_at">
+  ) => Promise<GasStation | null>;
+  updateGasStation: (station: GasStation) => Promise<void>;
+  deleteGasStation: (id: string) => Promise<void>;
+  preselectedStationId: string | null;
+  openFuelModalWithStation: (stationId?: string | null) => void;
   savedParts: SavedPart[];
   addSavedPart: (part: Omit<SavedPart, "id">) => void;
   deleteSavedPart: (id: string) => void;
@@ -186,6 +198,9 @@ export function GarageProvider({ children }: { children: React.ReactNode }) {
   }>({ open: false, item: null });
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [fuelModalOpen, setFuelModalOpen] = useState(false);
+  const [preselectedStationId, setPreselectedStationId] = useState<
+    string | null
+  >(null);
 
   useEffect(() => {
     let active = true;
@@ -352,6 +367,10 @@ export function GarageProvider({ children }: { children: React.ReactNode }) {
   );
 
   const fuelLogs = useMemo(() => garage?.fuel_logs ?? [], [garage]);
+  const gasStations = useMemo(
+    () => multiState?.gas_stations ?? [],
+    [multiState]
+  );
   const savedParts = useMemo(() => garage?.saved_parts ?? [], [garage]);
   const savedContacts = useMemo(() => garage?.saved_contacts ?? [], [garage]);
 
@@ -694,6 +713,7 @@ export function GarageProvider({ children }: { children: React.ReactNode }) {
       }));
 
       setFuelModalOpen(false);
+      setPreselectedStationId(null);
       toast.success("Abastecimento registrado", {
         description:
           nextKm > garage.vehicle.current_km
@@ -718,6 +738,69 @@ export function GarageProvider({ children }: { children: React.ReactNode }) {
       toast("Abastecimento removido");
     },
     [mode, updateActiveGarage]
+  );
+
+  const openFuelModalWithStation = useCallback(
+    (stationId?: string | null) => {
+      setPreselectedStationId(stationId ?? null);
+      setFuelModalOpen(true);
+    },
+    []
+  );
+
+  const addGasStation = useCallback(
+    async (
+      station: Omit<GasStation, "id" | "created_at">
+    ): Promise<GasStation | null> => {
+      let created: GasStation;
+      if (mode === "personal" && userId) {
+        created = await createGasStationRemote(userId, station);
+      } else {
+        created = {
+          ...station,
+          id: `station-${Date.now()}`,
+          created_at: new Date().toISOString(),
+        };
+      }
+      updateMultiState((prev) => ({
+        ...prev,
+        gas_stations: [...(prev.gas_stations ?? []), created].sort((a, b) =>
+          a.name.localeCompare(b.name)
+        ),
+      }));
+      toast.success("Posto cadastrado", { description: created.name });
+      return created;
+    },
+    [mode, userId, updateMultiState]
+  );
+
+  const updateGasStation = useCallback(
+    async (station: GasStation) => {
+      const saved =
+        mode === "personal" ? await updateGasStationRemote(station) : station;
+      updateMultiState((prev) => ({
+        ...prev,
+        gas_stations: (prev.gas_stations ?? [])
+          .map((s) => (s.id === saved.id ? saved : s))
+          .sort((a, b) => a.name.localeCompare(b.name)),
+      }));
+      toast.success("Posto atualizado", { description: saved.name });
+    },
+    [mode, updateMultiState]
+  );
+
+  const deleteGasStation = useCallback(
+    async (id: string) => {
+      if (mode === "personal") {
+        await deleteGasStationRemote(id);
+      }
+      updateMultiState((prev) => ({
+        ...prev,
+        gas_stations: (prev.gas_stations ?? []).filter((s) => s.id !== id),
+      }));
+      toast("Posto removido");
+    },
+    [mode, updateMultiState]
   );
 
   const addSavedPart = useCallback(
@@ -1114,6 +1197,12 @@ export function GarageProvider({ children }: { children: React.ReactNode }) {
         fuelLogs,
         addFuelLog,
         deleteFuelLog,
+        gasStations,
+        addGasStation,
+        updateGasStation,
+        deleteGasStation,
+        preselectedStationId,
+        openFuelModalWithStation,
         savedParts,
         addSavedPart,
         deleteSavedPart,

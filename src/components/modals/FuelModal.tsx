@@ -1,7 +1,16 @@
 "use client";
 
-import React, { useState } from "react";
-import { ChevronDown, ChevronUp, Fuel } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  ChevronDown,
+  ChevronUp,
+  Fuel,
+  LocateFixed,
+  MapPin,
+  Plus,
+} from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,32 +20,203 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { findNearestStation, STATION_BRANDS } from "@/lib/fuel-analytics";
 import { getTodayIso } from "@/lib/maintenance-engine";
-import type { FuelKind, FuelLog } from "@/types/maintenance";
+import type { FuelKind, FuelLog, GasStation } from "@/types/maintenance";
 
 interface FuelModalProps {
   currentKm: number;
+  gasStations: GasStation[];
+  initialStationId?: string | null;
+  onCreateStation: (
+    station: Omit<GasStation, "id" | "created_at">
+  ) => Promise<GasStation | null>;
   onClose: () => void;
   onSubmit: (payload: Omit<FuelLog, "id" | "vehicle_id">) => Promise<void>;
 }
 
 const QUICK_AMOUNTS = [50, 100, 150, 200];
+const NONE_STATION_VALUE = "__none__";
 
-export function FuelModal({ currentKm, onClose, onSubmit }: FuelModalProps) {
+export function FuelModal({
+  currentKm,
+  gasStations,
+  initialStationId = null,
+  onCreateStation,
+  onClose,
+  onSubmit,
+}: FuelModalProps) {
   const [fuelKind, setFuelKind] = useState<FuelKind>("flex_mix");
   const [totalAmount, setTotalAmount] = useState("100");
   const [gasolineAmount, setGasolineAmount] = useState("50");
   const [ethanolAmount, setEthanolAmount] = useState("50");
   const [odometerKm, setOdometerKm] = useState(String(currentKm));
   const [date, setDate] = useState(getTodayIso());
+  const [selectedStationId, setSelectedStationId] = useState<string>(
+    initialStationId ?? NONE_STATION_VALUE
+  );
+  const [gpsDetectedText, setGpsDetectedText] = useState<string | null>(null);
+  const [detectingGps, setDetectingGps] = useState(false);
+
+  // Quick inline station creator
+  const [creatingStation, setCreatingStation] = useState(false);
+  const [newStationName, setNewStationName] = useState("");
+  const [newStationBrand, setNewStationBrand] = useState<string>("Shell");
+  const [newStationCity, setNewStationCity] = useState("");
+  const [newStationCoords, setNewStationCoords] = useState<{
+    lat: number;
+    lng: number;
+  } | null>(null);
+  const [savingStation, setSavingStation] = useState(false);
+
   const [showDetails, setShowDetails] = useState(false);
   const [pricePerLiter, setPricePerLiter] = useState("");
   const [liters, setLiters] = useState("");
   const [fullTank, setFullTank] = useState(false);
-  const [station, setStation] = useState("");
+  const [customStationText, setCustomStationText] = useState("");
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const hasStationsWithGps = gasStations.some(
+    (s) => typeof s.latitude === "number" && typeof s.longitude === "number"
+  );
+
+  // Passive GPS auto-detect if user already granted geolocation & stations have coordinates
+  useEffect(() => {
+    if (
+      initialStationId ||
+      !hasStationsWithGps ||
+      typeof navigator === "undefined" ||
+      !("geolocation" in navigator) ||
+      !("permissions" in navigator)
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    navigator.permissions
+      .query({ name: "geolocation" })
+      .then((status) => {
+        if (cancelled || status.state !== "granted") return;
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            if (cancelled) return;
+            const nearest = findNearestStation(
+              gasStations,
+              pos.coords.latitude,
+              pos.coords.longitude,
+              250
+            );
+            if (nearest) {
+              setSelectedStationId(nearest.station.id);
+              setGpsDetectedText(
+                `Detectado por GPS (~${nearest.meters} m)`
+              );
+            }
+          },
+          () => {
+            // Silently ignore passive GPS errors
+          },
+          { timeout: 4000, maximumAge: 60000 }
+        );
+      })
+      .catch(() => {
+        // Ignore permissions API unsupported
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [gasStations, hasStationsWithGps, initialStationId]);
+
+  const handleManualGpsDetect = () => {
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      toast.error("GPS não disponível neste navegador.");
+      return;
+    }
+    setDetectingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setDetectingGps(false);
+        const nearest = findNearestStation(
+          gasStations,
+          pos.coords.latitude,
+          pos.coords.longitude,
+          400
+        );
+        if (nearest) {
+          setSelectedStationId(nearest.station.id);
+          setGpsDetectedText(`Detectado por GPS (~${nearest.meters} m)`);
+          toast.success(`Posto detectado: ${nearest.station.name}`);
+        } else {
+          toast.info("Nenhum posto cadastrado encontrado perto de você.", {
+            description: "Você pode cadastrar este posto com GPS agora.",
+          });
+        }
+      },
+      () => {
+        setDetectingGps(false);
+        toast.error("Não foi possível obter sua localização.");
+      },
+      { enableHighAccuracy: true, timeout: 7000 }
+    );
+  };
+
+  const handleCaptureNewStationGps = () => {
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      toast.error("GPS não disponível neste navegador.");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setNewStationCoords({
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+        });
+        toast.success("Localização capturada para este posto");
+      },
+      () => {
+        toast.error("Não foi possível capturar o GPS.");
+      },
+      { enableHighAccuracy: true, timeout: 7000 }
+    );
+  };
+
+  const handleInlineCreateStation = async () => {
+    if (!newStationName.trim()) {
+      toast.error("Informe o nome do posto.");
+      return;
+    }
+    setSavingStation(true);
+    try {
+      const created = await onCreateStation({
+        name: newStationName.trim(),
+        brand: newStationBrand,
+        city: newStationCity.trim(),
+        neighborhood: "",
+        notes: "",
+        latitude: newStationCoords?.lat ?? null,
+        longitude: newStationCoords?.lng ?? null,
+      });
+      if (created) {
+        setSelectedStationId(created.id);
+        setCreatingStation(false);
+        setNewStationName("");
+        setNewStationCity("");
+        setNewStationCoords(null);
+      }
+    } finally {
+      setSavingStation(false);
+    }
+  };
 
   const handleQuickAmount = (val: number) => {
     setTotalAmount(String(val));
@@ -90,6 +270,11 @@ export function FuelModal({ currentKm, onClose, onSubmit }: FuelModalProps) {
       return;
     }
 
+    const matchedStation =
+      selectedStationId !== NONE_STATION_VALUE
+        ? gasStations.find((s) => s.id === selectedStationId) ?? null
+        : null;
+
     setSaving(true);
     try {
       const gasVal =
@@ -118,7 +303,8 @@ export function FuelModal({ currentKm, onClose, onSubmit }: FuelModalProps) {
             ? computedLiters
             : null,
         full_tank: fullTank,
-        station: station.trim(),
+        station: matchedStation ? matchedStation.name : customStationText.trim(),
+        station_id: matchedStation ? matchedStation.id : null,
         notes: notes.trim(),
       });
     } finally {
@@ -137,8 +323,8 @@ export function FuelModal({ currentKm, onClose, onSubmit }: FuelModalProps) {
             <div>
               <DialogTitle>Abastecimento Rápido</DialogTitle>
               <DialogDescription>
-                Sem precisar saber os litros — atualiza o odômetro
-                automaticamente.
+                Sem precisar saber os litros — atualiza o odômetro e compara o
+                rendimento por posto.
               </DialogDescription>
             </div>
           </div>
@@ -233,6 +419,129 @@ export function FuelModal({ currentKm, onClose, onSubmit }: FuelModalProps) {
             </div>
           )}
 
+          {/* Gas Station Selector (shadcn Select + GPS + inline quick add) */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                Posto de combustível
+              </label>
+              <div className="flex items-center gap-2">
+                {hasStationsWithGps && (
+                  <button
+                    type="button"
+                    onClick={handleManualGpsDetect}
+                    disabled={detectingGps}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 hover:underline dark:text-emerald-400 cursor-pointer"
+                  >
+                    <LocateFixed className="h-3 w-3" />
+                    {detectingGps ? "Buscando..." : "Usar GPS"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setCreatingStation((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400 cursor-pointer"
+                >
+                  <Plus className="h-3 w-3" />
+                  {creatingStation ? "Fechar" : "Novo posto"}
+                </button>
+              </div>
+            </div>
+
+            <Select
+              value={selectedStationId}
+              onValueChange={(val) => {
+                setSelectedStationId(val);
+                setGpsDetectedText(null);
+              }}
+            >
+              <SelectTrigger className="h-11 w-full rounded-2xl border border-slate-200/90 bg-slate-50/80 px-3.5 text-sm font-medium dark:border-slate-800 dark:bg-slate-950">
+                <SelectValue placeholder="Selecione o posto..." />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE_STATION_VALUE}>
+                  Sem posto / Outro
+                </SelectItem>
+                {gasStations.map((st) => (
+                  <SelectItem key={st.id} value={st.id}>
+                    <span className="flex items-center gap-1.5">
+                      <MapPin className="h-3.5 w-3.5 shrink-0 text-blue-600" />
+                      <span>{st.name}</span>
+                      {st.brand && (
+                        <span className="text-[11px] text-slate-400">
+                          • {st.brand}
+                        </span>
+                      )}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            {gpsDetectedText && (
+              <p className="flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                <LocateFixed className="h-3 w-3" />
+                {gpsDetectedText}
+              </p>
+            )}
+
+            {creatingStation && (
+              <div className="space-y-2.5 rounded-2xl bg-[#F8F9FA] p-3.5 dark:bg-[#1B202E]">
+                <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                  Cadastrar posto rápido
+                </p>
+                <Input
+                  type="text"
+                  placeholder="Nome do posto (ex: Posto Shell Centro)"
+                  value={newStationName}
+                  onChange={(e) => setNewStationName(e.target.value)}
+                  className="h-9 border-0 bg-white text-xs dark:bg-[#131722]"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={newStationBrand}
+                    onChange={(e) => setNewStationBrand(e.target.value)}
+                    className="h-9 rounded-2xl border-0 bg-white px-3 text-xs font-medium text-slate-800 outline-none dark:bg-[#131722] dark:text-slate-100"
+                  >
+                    {STATION_BRANDS.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
+                  </select>
+                  <Input
+                    type="text"
+                    placeholder="Cidade / Bairro"
+                    value={newStationCity}
+                    onChange={(e) => setNewStationCity(e.target.value)}
+                    className="h-9 border-0 bg-white text-xs dark:bg-[#131722]"
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCaptureNewStationGps}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:text-blue-600 dark:bg-[#131722] dark:text-slate-200 cursor-pointer"
+                  >
+                    <LocateFixed className="h-3.5 w-3.5 text-emerald-600" />
+                    {newStationCoords
+                      ? "GPS salvo!"
+                      : "Salvar GPS atual (opcional)"}
+                  </button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={savingStation}
+                    onClick={handleInlineCreateStation}
+                    className="h-8 rounded-full px-3.5 text-xs"
+                  >
+                    {savingStation ? "Salvando..." : "Salvar posto"}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Odometer & Date */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
@@ -268,7 +577,7 @@ export function FuelModal({ currentKm, onClose, onSubmit }: FuelModalProps) {
             onClick={() => setShowDetails((prev) => !prev)}
             className="flex w-full items-center justify-between rounded-2xl bg-[#F8F9FA] px-4 py-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-200/60 dark:bg-[#1B202E] dark:text-slate-300 cursor-pointer"
           >
-            <span>Detalhes opcionais (preço/L, litros, posto)</span>
+            <span>Detalhes opcionais (preço/L, litros, tanque cheio)</span>
             {showDetails ? (
               <ChevronUp className="h-4 w-4" />
             ) : (
@@ -314,30 +623,30 @@ export function FuelModal({ currentKm, onClose, onSubmit }: FuelModalProps) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {selectedStationId === NONE_STATION_VALUE && (
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-slate-500">
-                    Posto (opcional)
+                    Nome do posto avulso (opcional)
                   </label>
                   <Input
                     type="text"
-                    placeholder="Ex: Posto Shell"
-                    value={station}
-                    onChange={(e) => setStation(e.target.value)}
+                    placeholder="Ex: Posto da estrada"
+                    value={customStationText}
+                    onChange={(e) => setCustomStationText(e.target.value)}
                     className="h-9 border-0 bg-white text-xs dark:bg-[#131722]"
                   />
                 </div>
+              )}
 
-                <label className="flex items-center gap-2 self-end pb-2 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={fullTank}
-                    onChange={(e) => setFullTank(e.target.checked)}
-                    className="h-4 w-4 accent-blue-600"
-                  />
-                  Tanque cheio (para km/L exato)
-                </label>
-              </div>
+              <label className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={fullTank}
+                  onChange={(e) => setFullTank(e.target.checked)}
+                  className="h-4 w-4 accent-blue-600"
+                />
+                Tanque cheio (para calcular km/L exato)
+              </label>
 
               <div>
                 <label className="mb-1 block text-[11px] font-medium text-slate-500">
@@ -360,18 +669,28 @@ export function FuelModal({ currentKm, onClose, onSubmit }: FuelModalProps) {
             </p>
           )}
 
-          <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:items-center sm:justify-end">
-            <Button
-              type="button"
-              variant="outline"
+          <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:items-center sm:justify-between">
+            <Link
+              href="/postos"
               onClick={onClose}
-              className="w-full sm:w-auto"
+              className="text-center text-xs font-semibold text-blue-600 hover:underline sm:text-left dark:text-blue-400"
             >
-              Cancelar
-            </Button>
-            <Button type="submit" disabled={saving} className="w-full sm:w-auto">
-              {saving ? "Salvando..." : "Salvar Abastecimento"}
-            </Button>
+              Gerenciar postos & ranking →
+            </Link>
+
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onClose}
+                className="w-full sm:w-auto"
+              >
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={saving} className="w-full sm:w-auto">
+                {saving ? "Salvando..." : "Salvar Abastecimento"}
+              </Button>
+            </div>
           </div>
         </form>
       </DialogContent>

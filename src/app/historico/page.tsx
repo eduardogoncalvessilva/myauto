@@ -1,13 +1,16 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Link from "next/link";
 import {
+  ArrowUpRight,
   BarChart3,
   Calendar,
   ChevronDown,
   ChevronUp,
   FileDown,
   Fuel,
+  MapPin,
   Plus,
   Receipt,
   Trash2,
@@ -332,6 +335,29 @@ export default function HistoryPage() {
 
         {/* Tab 2: Fuel Logs */}
         <TabsContent value="fuel" className="space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-[#F8F9FA] px-5 py-4 dark:bg-[#131722]">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white text-blue-600 dark:bg-[#1B202E]">
+                <MapPin className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Postos & Rendimento
+                </p>
+                <p className="text-xs text-slate-500">
+                  Compare quantos km cada R$ 100 rendem em cada posto da sua cidade.
+                </p>
+              </div>
+            </div>
+            <Link
+              href="/postos"
+              className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+            >
+              Ver ranking de postos
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+
           <Card>
             <CardContent className="grid grid-cols-1 gap-4 p-6 sm:grid-cols-3 sm:p-7">
               <div className="rounded-2xl bg-white p-5 dark:bg-[#1B202E]">

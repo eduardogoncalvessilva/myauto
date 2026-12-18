@@ -108,6 +108,10 @@ Para manter o produto enxuto e sustentável, ficam fora do escopo imediato:
    - Modal em `/manutencoes` que gera texto limpo e copiável (com abertura direta no WhatsApp ou envio para mecânico salvo) listando especificações obrigatórias (`oil_spec`, calibragem) e itens *Vencidos*, *Atenção* e *A verificar* com seus códigos de peça.
 8. **Score de Saúde do Veículo (0 a 100):**
    - Índice visual único com anel circular na Visão Geral 3D (`/`) ponderado por criticidade (`Motor: 3.0`, `Pneus e Freios: 2.8`, `Elétrica e Cabine: 1.5`, `Documentação: 1.2`).
+9. **Postos de Combustível & Rendimento por Posto (`/postos`):**
+   - Cadastro de postos da cidade (compartilhados entre todos os veículos do usuário) com bandeira, bairro/cidade, observações e captura opcional de GPS em 1 toque.
+   - Seleção rápida do posto no `FuelModal` via shadcn `Select`, cadastro rápido inline e pré-seleção automática por GPS quando o usuário está próximo (< 250 m) de um posto salvo.
+   - Ranking e gráfico comparativo de rendimento (**km a cada R\$ 100** e **R\$/km**, além de `km/L` em tanque cheio), com filtro por tipo de combustível (*Mistura Flex / Gasolina / Etanol*), proteção anti-outlier e inspetor individual por posto.
 
 ---
 
@@ -127,7 +131,8 @@ Para manter o produto enxuto e sustentável, ficam fora do escopo imediato:
 - **`Vehicle`**: `id`, `owner_id`, `vehicle_type` (`car` | `motorcycle`), `name`, `brand`, `model`, `trim`, `year`, `engine`, `transmission`, `color`, `paint_hex`, `plate`, `current_km`, `usage_profile` (`normal` | `severe`), `oil_spec`, `tire_pressure_front`, `tire_pressure_rear`, `model_url`, `model_rotation`, `custom_hotspots`, `insurance_reminder`, `custom_reminders`, `notes`, `updated_at`
 - **`MaintenanceItem`**: `id`, `vehicle_id`, `name`, `category` (`motor` | `pneus_freios` | `eletrica_cabine` | `documentacao`), `region_hotspot` (`engine` | `wheels` | `cabin` | `general`), `description`, `interval_km`, `interval_months`, `last_service_km`, `last_service_date`, `warning_km_threshold`, `warning_days_threshold`, `estimated_cost`, `needs_verification`, `part_code`
 - **`MaintenanceLog`**: `id`, `vehicle_id`, `item_id`, `item_name`, `service_date`, `service_km`, `cost`, `location`, `notes`, `created_at`
-- **`FuelLog`**: `id`, `vehicle_id`, `date`, `odometer_km`, `fuel_kind` (`gasoline` | `ethanol` | `flex_mix`), `total_amount`, `gasoline_amount`, `ethanol_amount`, `price_per_liter`, `liters`, `full_tank`, `station`, `notes`
+- **`FuelLog`**: `id`, `vehicle_id`, `date`, `odometer_km`, `fuel_kind` (`gasoline` | `ethanol` | `flex_mix`), `total_amount`, `gasoline_amount`, `ethanol_amount`, `price_per_liter`, `liters`, `full_tank`, `station`, `station_id`, `notes`
+- **`GasStation`**: `id`, `owner_id`, `name`, `brand`, `city`, `neighborhood`, `notes`, `latitude`, `longitude`, `created_at`
 - **`SavedPart`**: `id`, `vehicle_id`, `name`, `code`, `notes`
 - **`SavedContact`**: `id`, `vehicle_id`, `name`, `role`, `phone`, `notes`
 

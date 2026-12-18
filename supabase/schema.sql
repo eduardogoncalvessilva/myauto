@@ -80,7 +80,22 @@ create table if not exists public.fuel_logs (
   liters numeric(10, 3) check (liters is null or liters > 0),
   full_tank boolean not null default false,
   station text not null default '',
+  station_id uuid references public.gas_stations(id) on delete set null,
   notes text not null default '',
+  created_at timestamptz not null default now()
+);
+
+-- 5. Tabela de Postos de Combustível (compartilhados entre veículos do usuário)
+create table if not exists public.gas_stations (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  name text not null,
+  brand text not null default '',
+  city text not null default '',
+  neighborhood text not null default '',
+  notes text not null default '',
+  latitude double precision,
+  longitude double precision,
   created_at timestamptz not null default now()
 );
 
@@ -111,6 +126,8 @@ create index if not exists idx_items_vehicle on public.maintenance_items(vehicle
 create index if not exists idx_logs_vehicle_date on public.maintenance_logs(vehicle_id, service_date desc);
 create index if not exists idx_logs_item_id on public.maintenance_logs(item_id);
 create index if not exists idx_fuel_logs_vehicle_date on public.fuel_logs(vehicle_id, date desc, odometer_km desc);
+create index if not exists idx_fuel_logs_station_id on public.fuel_logs(station_id);
+create index if not exists idx_gas_stations_owner on public.gas_stations(owner_id);
 create index if not exists idx_saved_parts_vehicle on public.saved_parts(vehicle_id);
 create index if not exists idx_saved_contacts_vehicle on public.saved_contacts(vehicle_id);
 
@@ -121,6 +138,7 @@ alter table public.maintenance_logs enable row level security;
 alter table public.fuel_logs enable row level security;
 alter table public.saved_parts enable row level security;
 alter table public.saved_contacts enable row level security;
+alter table public.gas_stations enable row level security;
 
 -- Políticas para vehicles
 create policy "Owner can select own vehicles"
@@ -238,3 +256,25 @@ create policy "Owner can manage own saved contacts"
         and v.owner_id = (select auth.uid())
     )
   );
+
+-- Políticas para gas_stations
+create policy "Owner can select own gas stations"
+  on public.gas_stations for select
+  to authenticated
+  using ((select auth.uid()) = owner_id);
+
+create policy "Owner can insert own gas stations"
+  on public.gas_stations for insert
+  to authenticated
+  with check ((select auth.uid()) = owner_id);
+
+create policy "Owner can update own gas stations"
+  on public.gas_stations for update
+  to authenticated
+  using ((select auth.uid()) = owner_id)
+  with check ((select auth.uid()) = owner_id);
+
+create policy "Owner can delete own gas stations"
+  on public.gas_stations for delete
+  to authenticated
+  using ((select auth.uid()) = owner_id);
