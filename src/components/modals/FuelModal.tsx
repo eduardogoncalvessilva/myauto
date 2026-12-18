@@ -7,7 +7,6 @@ import {
   ChevronUp,
   Fuel,
   LocateFixed,
-  MapPin,
   Plus,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -27,7 +26,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { findNearestStation, STATION_BRANDS } from "@/lib/fuel-analytics";
+import {
+  findNearestStation,
+  getStationBrandStyle,
+  STATION_BRANDS,
+} from "@/lib/fuel-analytics";
 import { getTodayIso } from "@/lib/maintenance-engine";
 import type { FuelKind, FuelLog, GasStation } from "@/types/maintenance";
 
@@ -464,8 +467,10 @@ export function FuelModal({
                 </SelectItem>
                 {gasStations.map((st) => (
                   <SelectItem key={st.id} value={st.id}>
-                    <span className="flex items-center gap-1.5">
-                      <MapPin className="h-3.5 w-3.5 shrink-0 text-blue-600" />
+                    <span className="flex items-center gap-2">
+                      <span
+                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${getStationBrandStyle(st.brand).dotClass}`}
+                      />
                       <span>{st.name}</span>
                       {st.brand && (
                         <span className="text-[11px] text-slate-400">

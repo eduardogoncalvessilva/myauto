@@ -33,6 +33,13 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -45,6 +52,7 @@ import { useGarage } from "@/context/GarageContext";
 import {
   buildMapsDirectionsUrl,
   computeStationAnalytics,
+  getStationBrandStyle,
   normalizeOsmBrand,
   type OsmGasStationResult,
   resolveGoogleMapsInput,
@@ -120,10 +128,12 @@ export default function GasStationsPage() {
         .map((s) => ({
           key: s.stationKey,
           name:
-            s.stationName.length > 16
-              ? `${s.stationName.slice(0, 15)}…`
+            s.stationName.length > 14
+              ? `${s.stationName.slice(0, 13)}…`
               : s.stationName,
           fullName: s.stationName,
+          brand: s.brand || "Bandeira Branca",
+          colorHex: getStationBrandStyle(s.brand).chartHex,
           kmPer100: s.avgKmPer100 ?? 0,
           costPerKm: s.avgCostPerKm ?? 0,
           cycles: s.validCycleCount,
@@ -549,48 +559,52 @@ export default function GasStationsPage() {
         </Card>
       )}
 
-      {/* Add / Edit Station Form */}
-      {formOpen && (
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <MapPin className="h-4 w-4 text-blue-600" />
-              <CardTitle>
-                {editingId ? "Editar Posto" : "Cadastrar Posto da Cidade"}
-              </CardTitle>
+      {/* Add / Edit Station Dialog */}
+      <Dialog open={formOpen} onOpenChange={(open) => !open && resetForm()}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400">
+                <MapPin className="h-4 w-4" />
+              </div>
+              <div>
+                <DialogTitle>
+                  {editingId ? "Editar Posto" : "Novo Posto de Combustível"}
+                </DialogTitle>
+                <DialogDescription>
+                  Cadastre os dados do posto e cole o link do Google Maps ou
+                  salve o GPS atual.
+                </DialogDescription>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={resetForm}
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-slate-500 hover:text-slate-900 dark:bg-[#1B202E] cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleSubmitStation} className="space-y-4">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-                    Nome do posto
-                  </label>
-                  <Input
-                    type="text"
-                    required
-                    placeholder="Ex: Posto Shell Av. Brasil"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    className="border-0 bg-white dark:bg-[#1B202E]"
+          </DialogHeader>
+
+          <form onSubmit={handleSubmitStation} className="space-y-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                  Nome do posto
+                </label>
+                <Input
+                  type="text"
+                  required
+                  placeholder="Ex: Posto Décio Rodovia"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                  Bandeira
+                </label>
+                <div className="relative flex items-center">
+                  <span
+                    className={`pointer-events-none absolute left-3.5 h-2.5 w-2.5 rounded-full ${getStationBrandStyle(brand).dotClass}`}
                   />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-                    Bandeira
-                  </label>
                   <select
                     value={brand}
                     onChange={(e) => setBrand(e.target.value)}
-                    className="flex h-11 w-full rounded-2xl border-0 bg-white px-4 text-sm font-medium text-slate-800 outline-none dark:bg-[#1B202E] dark:text-slate-100"
+                    className="flex h-11 w-full rounded-2xl border border-slate-200/90 bg-slate-50/80 pl-8 pr-4 text-sm font-medium text-slate-900 outline-none focus:border-blue-600 focus:bg-white dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-blue-500 dark:focus:bg-slate-900"
                   >
                     {STATION_BRANDS.map((b) => (
                       <option key={b} value={b}>
@@ -599,114 +613,117 @@ export default function GasStationsPage() {
                     ))}
                   </select>
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-                    Cidade
-                  </label>
-                  <Input
-                    type="text"
-                    placeholder="Ex: Campinas"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    className="border-0 bg-white dark:bg-[#1B202E]"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-                    Bairro / Referência
-                  </label>
-                  <Input
-                    type="text"
-                    placeholder="Ex: Centro, perto do mercado"
-                    value={neighborhood}
-                    onChange={(e) => setNeighborhood(e.target.value)}
-                    className="border-0 bg-white dark:bg-[#1B202E]"
-                  />
-                </div>
               </div>
-
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-                  Link do Google Maps ou coordenadas{" "}
-                  <span className="text-slate-400">
-                    (opcional — extrai GPS exato)
-                  </span>
-                </label>
-                <div className="relative">
-                  {resolvingLink ? (
-                    <Loader2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-blue-600" />
-                  ) : (
-                    <Link2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  )}
-                  <Input
-                    type="text"
-                    placeholder="Cole o link do Google Maps (maps.app.goo.gl ou URL) ou coordenadas"
-                    value={mapsLinkInput}
-                    onChange={(e) => void handleMapsLinkChange(e.target.value)}
-                    className="border-0 bg-white pl-10 text-xs dark:bg-[#1B202E]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
-                  Observações (opcional)
+                  Cidade
                 </label>
                 <Input
                   type="text"
-                  placeholder="Ex: Desconto no app, etanol bom, aberto 24h"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  className="border-0 bg-white dark:bg-[#1B202E]"
+                  placeholder="Ex: Ituiutaba"
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
                 />
               </div>
-
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={capturingGps}
-                    onClick={handleCaptureGps}
-                    className="border-0 bg-white dark:bg-[#1B202E]"
-                  >
-                    <LocateFixed className="h-4 w-4 text-emerald-600" />
-                    {capturingGps
-                      ? "Obtendo GPS..."
-                      : latitude !== null
-                        ? "Atualizar GPS atual"
-                        : "Salvar localização atual (GPS)"}
-                  </Button>
-                  {latitude !== null && longitude !== null && (
-                    <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                      GPS salvo ({latitude.toFixed(4)}, {longitude.toFixed(4)})
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={resetForm}
-                    className="border-0 bg-white dark:bg-[#1B202E]"
-                  >
-                    Cancelar
-                  </Button>
-                  <Button type="submit" disabled={saving}>
-                    {saving
-                      ? "Salvando..."
-                      : editingId
-                        ? "Salvar Alterações"
-                        : "Cadastrar Posto"}
-                  </Button>
-                </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                  Bairro / Referência
+                </label>
+                <Input
+                  type="text"
+                  placeholder="Ex: Centro, Av. 17"
+                  value={neighborhood}
+                  onChange={(e) => setNeighborhood(e.target.value)}
+                />
               </div>
-            </form>
-          </CardContent>
-        </Card>
-      )}
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                Link do Google Maps ou coordenadas{" "}
+                <span className="text-slate-400">
+                  (opcional — extrai GPS exato)
+                </span>
+              </label>
+              <div className="relative">
+                {resolvingLink ? (
+                  <Loader2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-blue-600" />
+                ) : (
+                  <Link2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                )}
+                <Input
+                  type="text"
+                  placeholder="Cole maps.app.goo.gl, URL do Maps ou -18.969, -49.463"
+                  value={mapsLinkInput}
+                  onChange={(e) => void handleMapsLinkChange(e.target.value)}
+                  className="pl-10 text-xs"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                Observações (opcional)
+              </label>
+              <Input
+                type="text"
+                placeholder="Ex: Desconto no app, etanol bom, aberto 24h"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-[#F8F9FA] p-3 dark:bg-[#131722]">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={capturingGps}
+                onClick={handleCaptureGps}
+                className="border-0 bg-white dark:bg-[#1B202E]"
+              >
+                <LocateFixed className="h-4 w-4 text-emerald-600" />
+                {capturingGps
+                  ? "Obtendo GPS..."
+                  : latitude !== null
+                    ? "Atualizar GPS atual"
+                    : "Salvar GPS atual"}
+              </Button>
+              {latitude !== null && longitude !== null ? (
+                <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                  GPS salvo ({latitude.toFixed(4)}, {longitude.toFixed(4)})
+                </span>
+              ) : (
+                <span className="text-[11px] text-slate-400">
+                  Usado para selecionar o posto automaticamente ao abastecer.
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:items-center sm:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={resetForm}
+                className="w-full sm:w-auto"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                disabled={saving}
+                className="w-full sm:w-auto"
+              >
+                {saving
+                  ? "Salvando..."
+                  : editingId
+                    ? "Salvar Alterações"
+                    : "Cadastrar Posto"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Fuel Type Filter Pills */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -841,30 +858,52 @@ export default function GasStationsPage() {
                       unit=" km"
                     />
                     <Tooltip
-                      cursor={{ fill: "rgba(37, 99, 235, 0.06)" }}
+                      cursor={{ fill: "rgba(148, 163, 184, 0.12)" }}
                       contentStyle={{
                         borderRadius: "16px",
-                        border: "1px solid rgba(148, 163, 184, 0.2)",
+                        border: "1px solid rgba(148, 163, 184, 0.25)",
+                        backgroundColor: "rgba(15, 23, 42, 0.94)",
+                        color: "#f8fafc",
                         fontSize: "12px",
                       }}
+                      itemStyle={{ color: "#f8fafc" }}
+                      labelStyle={{ color: "#cbd5e1", fontWeight: 600 }}
                       formatter={(value) => [
                         `${value} km por R$ 100`,
                         "Rendimento",
                       ]}
-                      labelFormatter={(_, payload) =>
-                        payload?.[0]?.payload?.fullName ?? ""
-                      }
+                      labelFormatter={(_, payload) => {
+                        const row = payload?.[0]?.payload;
+                        return row ? `${row.fullName} (${row.brand})` : "";
+                      }}
                     />
                     <Bar dataKey="kmPer100" radius={[10, 10, 4, 4]} maxBarSize={54}>
                       {chartData.map((entry) => (
-                        <Cell
-                          key={entry.key}
-                          fill={entry.isBest ? "#10b981" : "#2563eb"}
-                        />
+                        <Cell key={entry.key} fill={entry.colorHex} />
                       ))}
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>
+              </div>
+            )}
+            {chartData.length > 0 && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {Array.from(new Set(chartData.map((d) => d.brand))).map(
+                  (brandName) => {
+                    const st = getStationBrandStyle(brandName);
+                    return (
+                      <span
+                        key={brandName}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${st.badgeClass}`}
+                      >
+                        <span
+                          className={`h-2 w-2 rounded-full ${st.dotClass}`}
+                        />
+                        {brandName}
+                      </span>
+                    );
+                  }
+                )}
               </div>
             )}
           </CardContent>
@@ -1022,6 +1061,7 @@ export default function GasStationsPage() {
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
             {gasStations.map((station) => {
               const stats = summaryByStationId.get(station.id);
+              const brandStyle = getStationBrandStyle(station.brand);
               const isBest =
                 analytics.bestStation?.stationId === station.id &&
                 (stats?.avgKmPer100 ?? 0) > 0;
@@ -1032,15 +1072,29 @@ export default function GasStationsPage() {
                   <CardContent className="flex h-full flex-col justify-between gap-4 p-5 sm:p-6">
                     <div className="space-y-2">
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <h3 className="truncate text-base font-semibold text-slate-900 dark:text-white">
-                            {station.name}
-                          </h3>
-                          <p className="text-xs text-slate-500">
-                            {[station.brand, station.neighborhood, station.city]
-                              .filter(Boolean)
-                              .join(" • ") || "Sem localização informada"}
-                          </p>
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`h-2.5 w-2.5 shrink-0 rounded-full ${brandStyle.dotClass}`}
+                            />
+                            <h3 className="truncate text-base font-semibold text-slate-900 dark:text-white">
+                              {station.name}
+                            </h3>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {station.brand && (
+                              <span
+                                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${brandStyle.badgeClass}`}
+                              >
+                                {station.brand}
+                              </span>
+                            )}
+                            <span className="truncate text-xs text-slate-500">
+                              {[station.neighborhood, station.city]
+                                .filter(Boolean)
+                                .join(" • ") || "Sem localização"}
+                            </span>
+                          </div>
                         </div>
                         {isBest && (
                           <Badge variant="success" className="shrink-0">

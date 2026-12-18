@@ -55,6 +55,68 @@ export const STATION_BRANDS = [
   "Outra",
 ] as const;
 
+export interface BrandStyle {
+  chartHex: string;
+  dotClass: string;
+  badgeClass: string;
+}
+
+export const BRAND_STYLES: Record<string, BrandStyle> = {
+  Shell: {
+    chartHex: "#DC2626",
+    dotClass: "bg-red-600 dark:bg-red-500",
+    badgeClass:
+      "border-red-200 bg-red-50 text-red-700 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300",
+  },
+  Ipiranga: {
+    chartHex: "#EAB308",
+    dotClass: "bg-yellow-500 dark:bg-yellow-400",
+    badgeClass:
+      "border-yellow-200 bg-yellow-50 text-yellow-800 dark:border-yellow-500/30 dark:bg-yellow-500/15 dark:text-yellow-300",
+  },
+  "Petrobras (BR)": {
+    chartHex: "#00995D",
+    dotClass: "bg-[#00995D] dark:bg-emerald-400",
+    badgeClass:
+      "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300",
+  },
+  Vitória: {
+    chartHex: "#15803D",
+    dotClass: "bg-green-700 dark:bg-green-500",
+    badgeClass:
+      "border-green-300 bg-green-100/80 text-green-900 dark:border-green-500/35 dark:bg-green-600/20 dark:text-green-300",
+  },
+  Décio: {
+    chartHex: "#2563EB",
+    dotClass: "bg-blue-600 dark:bg-blue-500",
+    badgeClass:
+      "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-blue-300",
+  },
+  Ale: {
+    chartHex: "#0284C7",
+    dotClass: "bg-sky-600 dark:bg-sky-400",
+    badgeClass:
+      "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300",
+  },
+  "Bandeira Branca": {
+    chartHex: "#64748B",
+    dotClass: "bg-slate-500 dark:bg-slate-400",
+    badgeClass:
+      "border-slate-200 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-500/15 dark:text-slate-300",
+  },
+  Outra: {
+    chartHex: "#78716C",
+    dotClass: "bg-stone-500 dark:bg-stone-400",
+    badgeClass:
+      "border-stone-200 bg-stone-100 text-stone-700 dark:border-stone-700 dark:bg-stone-500/15 dark:text-stone-300",
+  },
+};
+
+export function getStationBrandStyle(brand?: string | null): BrandStyle {
+  if (!brand) return BRAND_STYLES["Bandeira Branca"];
+  return BRAND_STYLES[brand] ?? BRAND_STYLES["Outra"];
+}
+
 function normalizeStationKey(log: FuelLog, stationsById: Map<string, GasStation>) {
   if (log.station_id && stationsById.has(log.station_id)) {
     return {
