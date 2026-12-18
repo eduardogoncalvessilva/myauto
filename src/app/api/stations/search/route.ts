@@ -7,19 +7,12 @@ import {
 
 const OSM_USER_AGENT = "MyAuto/1.0 (https://myauto-ten.vercel.app)";
 
-interface OverpassElement {
-  type: string;
-  id: number;
-  lat?: number;
-  lon?: number;
-  center?: { lat: number; lon: number };
-  tags?: Record<string, string>;
-}
-
 interface NominatimPlace {
   place_id: number;
   lat: string;
   lon: string;
+  class?: string;
+  type?: string;
   display_name: string;
   name?: string;
   address?: {
@@ -29,6 +22,22 @@ interface NominatimPlace {
     city?: string;
     town?: string;
     municipality?: string;
+  };
+}
+
+interface PhotonFeature {
+  geometry?: { coordinates?: [number, number] }; // [lon, lat]
+  properties?: {
+    osm_id?: number;
+    osm_type?: string;
+    name?: string;
+    street?: string;
+    district?: string;
+    locality?: string;
+    city?: string;
+    county?: string;
+    osm_key?: string;
+    osm_value?: string;
   };
 }
 
@@ -60,96 +69,74 @@ async function geocodeCityServer(
   };
 }
 
-async function queryOverpass(
+async function searchPhotonFuel(
   lat: number,
   lng: number,
-  radiusMeters: number,
+  maxDistanceMeters: number,
   fallbackCity: string
 ): Promise<OsmGasStationResult[]> {
-  const query = `[out:json][timeout:10];(node["amenity"="fuel"](around:${radiusMeters},${lat},${lng});way["amenity"="fuel"](around:${radiusMeters},${lat},${lng}););out center 35;`;
-  const endpoints = [
-    "https://overpass-api.de/api/interpreter",
-    "https://overpass.kumi.systems/api/interpreter",
-  ];
-
-  let elements: OverpassElement[] = [];
-  for (const endpoint of endpoints) {
-    try {
-      const res = await fetch(endpoint, {
-        method: "POST",
-        signal: AbortSignal.timeout(9000),
-        headers: {
-          "User-Agent": OSM_USER_AGENT,
-          "Content-Type": "application/x-www-form-urlencoded",
-          Accept: "application/json",
-        },
-        body: `data=${encodeURIComponent(query)}`,
-      });
-      if (!res.ok) continue;
-      const json = (await res.json()) as { elements?: OverpassElement[] };
-      elements = json.elements ?? [];
-      break;
-    } catch {
-      // Try next mirror
-    }
-  }
+  const url = `https://photon.komoot.io/api/?q=posto&lat=${lat}&lon=${lng}&osm_tag=amenity:fuel&limit=30`;
+  const res = await fetch(url, {
+    signal: AbortSignal.timeout(7000),
+    headers: {
+      "User-Agent": OSM_USER_AGENT,
+      Accept: "application/json",
+    },
+  });
+  if (!res.ok) return [];
+  const json = (await res.json()) as { features?: PhotonFeature[] };
+  const features = json.features ?? [];
 
   const results: OsmGasStationResult[] = [];
-  for (const el of elements) {
-    const elLat = el.lat ?? el.center?.lat;
-    const elLng = el.lon ?? el.center?.lon;
-    if (typeof elLat !== "number" || typeof elLng !== "number") continue;
+  for (const f of features) {
+    const coords = f.geometry?.coordinates;
+    const props = f.properties;
+    if (!coords || coords.length < 2 || !props) continue;
 
-    const tags = el.tags ?? {};
-    const brand = normalizeOsmBrand(tags.brand, tags.name);
-    const street = tags["addr:street"] ?? "";
+    const [elLng, elLat] = coords;
+    const dist = Math.round(distanceMeters(lat, lng, elLat, elLng));
+    if (dist > maxDistanceMeters) continue;
+
+    const rawName = props.name?.trim() || "Posto de Combustível";
+    const street = props.street?.trim() ?? "";
     const neighborhood =
-      tags["addr:suburb"] ?? tags["addr:neighbourhood"] ?? "";
-    const city = tags["addr:city"] ?? fallbackCity;
+      props.district?.trim() ?? props.locality?.trim() ?? street;
+    const city = props.city?.trim() ?? props.county?.trim() ?? fallbackCity;
+    const brand = normalizeOsmBrand(rawName, rawName);
 
-    let displayName = tags.name?.trim() || "";
-    if (!displayName) {
-      displayName =
-        brand !== "Bandeira Branca" && brand !== "Outra"
-          ? `Posto ${brand}${street ? ` (${street})` : ""}`
-          : street
-            ? `Posto ${street}`
-            : "Posto de Combustível";
-    } else if (
+    const displayName =
       street &&
-      displayName.length < 22 &&
-      !displayName.toLowerCase().includes(street.toLowerCase())
-    ) {
-      displayName = `${displayName} — ${street}`;
-    }
+      rawName.length < 22 &&
+      !rawName.toLowerCase().includes(street.toLowerCase())
+        ? `${rawName} — ${street}`
+        : rawName;
 
     results.push({
-      osmId: `${el.type}-${el.id}`,
+      osmId: `ph-${props.osm_type ?? "n"}-${props.osm_id ?? `${elLat}-${elLng}`}`,
       name: displayName,
       brand,
       city,
-      neighborhood: neighborhood || street,
+      neighborhood,
       street,
       latitude: Number(elLat.toFixed(6)),
       longitude: Number(elLng.toFixed(6)),
-      distanceMeters: Math.round(distanceMeters(lat, lng, elLat, elLng)),
+      distanceMeters: dist,
     });
   }
 
-  return results
-    .sort((a, b) => a.distanceMeters - b.distanceMeters)
-    .slice(0, 20);
+  return results;
 }
 
-async function fallbackNominatimFuelSearch(
+async function searchNominatimFuel(
   lat: number,
   lng: number,
+  maxDistanceMeters: number,
   cityLabel: string
 ): Promise<OsmGasStationResult[]> {
-  const query = cityLabel ? `posto de combustivel ${cityLabel}` : "posto de combustivel";
-  const delta = 0.08; // ~8km viewbox
+  // ~0.11 deg ≈ 12 km viewbox around the target coordinates
+  const delta = maxDistanceMeters >= 10000 ? 0.11 : 0.06;
   const viewbox = `${lng - delta},${lat + delta},${lng + delta},${lat - delta}`;
-  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=15&countrycodes=br&addressdetails=1&bounded=1&viewbox=${viewbox}&q=${encodeURIComponent(query)}`;
+  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=25&countrycodes=br&addressdetails=1&bounded=1&viewbox=${viewbox}&q=posto`;
 
   const res = await fetch(url, {
     signal: AbortSignal.timeout(7000),
@@ -162,32 +149,93 @@ async function fallbackNominatimFuelSearch(
   if (!res.ok) return [];
   const data = (await res.json()) as NominatimPlace[];
 
-  return data
-    .map((p) => {
-      const pLat = Number(p.lat);
-      const pLng = Number(p.lon);
-      const rawName = p.name?.trim() || p.display_name.split(",")[0].trim();
-      const street = p.address?.road ?? "";
-      const neighborhood =
-        p.address?.suburb ?? p.address?.neighbourhood ?? street;
-      const city =
-        p.address?.city ??
-        p.address?.town ??
-        p.address?.municipality ??
-        cityLabel;
-      return {
-        osmId: `nom-${p.place_id}`,
-        name: rawName,
-        brand: normalizeOsmBrand(rawName, rawName),
-        city,
-        neighborhood,
-        street,
-        latitude: Number(pLat.toFixed(6)),
-        longitude: Number(pLng.toFixed(6)),
-        distanceMeters: Math.round(distanceMeters(lat, lng, pLat, pLng)),
-      };
-    })
-    .sort((a, b) => a.distanceMeters - b.distanceMeters);
+  const results: OsmGasStationResult[] = [];
+  for (const p of data) {
+    // Filter out non-fuel places like "Posto de Saúde", "Posto Policial", "Posto dos Correios"
+    const rawName = (p.name?.trim() || p.display_name.split(",")[0].trim());
+    const lowerName = rawName.toLowerCase();
+    if (
+      lowerName.includes("saúde") ||
+      lowerName.includes("saude") ||
+      lowerName.includes("policial") ||
+      lowerName.includes("polícia") ||
+      lowerName.includes("policia") ||
+      lowerName.includes("correios") ||
+      lowerName.includes("vacina") ||
+      lowerName.includes("bombeiro")
+    ) {
+      continue;
+    }
+
+    const isFuelType =
+      p.type === "fuel" ||
+      p.class === "amenity" ||
+      lowerName.startsWith("posto ") ||
+      lowerName.includes("auto posto") ||
+      lowerName.includes("autoposto");
+
+    if (!isFuelType) continue;
+
+    const pLat = Number(p.lat);
+    const pLng = Number(p.lon);
+    const dist = Math.round(distanceMeters(lat, lng, pLat, pLng));
+    if (dist > maxDistanceMeters) continue;
+
+    const street = p.address?.road ?? "";
+    const neighborhood =
+      p.address?.suburb ?? p.address?.neighbourhood ?? street;
+    const city =
+      p.address?.city ??
+      p.address?.town ??
+      p.address?.municipality ??
+      cityLabel;
+
+    const displayName =
+      street &&
+      rawName.length < 22 &&
+      !rawName.toLowerCase().includes(street.toLowerCase())
+        ? `${rawName} — ${street}`
+        : rawName;
+
+    results.push({
+      osmId: `nom-${p.place_id}`,
+      name: displayName,
+      brand: normalizeOsmBrand(rawName, rawName),
+      city,
+      neighborhood,
+      street,
+      latitude: Number(pLat.toFixed(6)),
+      longitude: Number(pLng.toFixed(6)),
+      distanceMeters: dist,
+    });
+  }
+
+  return results;
+}
+
+function deduplicateStations(
+  list: OsmGasStationResult[]
+): OsmGasStationResult[] {
+  const sorted = [...list].sort((a, b) => a.distanceMeters - b.distanceMeters);
+  const unique: OsmGasStationResult[] = [];
+
+  for (const item of sorted) {
+    const isDuplicate = unique.some(
+      (existing) =>
+        distanceMeters(
+          existing.latitude,
+          existing.longitude,
+          item.latitude,
+          item.longitude
+        ) < 90 ||
+        existing.name.toLowerCase() === item.name.toLowerCase()
+    );
+    if (!isDuplicate) {
+      unique.push(item);
+    }
+  }
+
+  return unique.slice(0, 25);
 }
 
 export async function GET(request: Request) {
@@ -204,7 +252,10 @@ export async function GET(request: Request) {
     let cityLabel = cityParam;
 
     if (
-      (lat === null || lng === null || !Number.isFinite(lat) || !Number.isFinite(lng)) &&
+      (lat === null ||
+        lng === null ||
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lng)) &&
       cityParam
     ) {
       const geo = await geocodeCityServer(cityParam);
@@ -235,12 +286,18 @@ export async function GET(request: Request) {
       );
     }
 
-    const radius = cityParam ? 8000 : 5000;
-    let stations = await queryOverpass(lat, lng, radius, cityLabel);
+    const maxDistance = cityParam ? 12000 : 6000;
+    const [photonRes, nominatimRes] = await Promise.allSettled([
+      searchPhotonFuel(lat, lng, maxDistance, cityLabel),
+      searchNominatimFuel(lat, lng, maxDistance, cityLabel),
+    ]);
 
-    if (stations.length === 0) {
-      stations = await fallbackNominatimFuelSearch(lat, lng, cityLabel);
-    }
+    const combined: OsmGasStationResult[] = [
+      ...(photonRes.status === "fulfilled" ? photonRes.value : []),
+      ...(nominatimRes.status === "fulfilled" ? nominatimRes.value : []),
+    ];
+
+    const stations = deduplicateStations(combined);
 
     return NextResponse.json({ stations, city: cityLabel });
   } catch {
@@ -248,7 +305,7 @@ export async function GET(request: Request) {
       {
         stations: [],
         error:
-          "Serviço do OpenStreetMap demorou para responder. Tente novamente ou cole o link do Google Maps.",
+          "Erro ao consultar o OpenStreetMap agora. Tente novamente ou cole o link do Google Maps.",
       },
       { status: 504 }
     );
