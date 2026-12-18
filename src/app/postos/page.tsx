@@ -45,10 +45,10 @@ import { useGarage } from "@/context/GarageContext";
 import {
   buildMapsDirectionsUrl,
   computeStationAnalytics,
-  geocodeCityOsm,
+  normalizeOsmBrand,
   type OsmGasStationResult,
-  parseGoogleMapsCoords,
-  searchNearbyOsmStations,
+  resolveGoogleMapsInput,
+  searchStationsViaApi,
   STATION_BRANDS,
 } from "@/lib/fuel-analytics";
 import {
@@ -90,6 +90,7 @@ export default function GasStationsPage() {
   const [latitude, setLatitude] = useState<number | null>(null);
   const [longitude, setLongitude] = useState<number | null>(null);
   const [mapsLinkInput, setMapsLinkInput] = useState("");
+  const [resolvingLink, setResolvingLink] = useState(false);
   const [capturingGps, setCapturingGps] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -182,15 +183,50 @@ export default function GasStationsPage() {
     setFormOpen(true);
   };
 
-  const handleMapsLinkChange = (raw: string) => {
+  const handleMapsLinkChange = async (raw: string) => {
     setMapsLinkInput(raw);
-    const parsed = parseGoogleMapsCoords(raw);
-    if (parsed) {
-      setLatitude(parsed.lat);
-      setLongitude(parsed.lng);
-      toast.success("Coordenadas extraídas do link!", {
-        description: `${parsed.lat}, ${parsed.lng}`,
-      });
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+
+    const looksLikeShortLink = /https?:\/\/[^\s]*(maps\.app\.goo\.gl|goo\.gl\/maps)/i.test(
+      trimmed
+    );
+    if (looksLikeShortLink) {
+      setResolvingLink(true);
+    }
+
+    try {
+      const resolved = await resolveGoogleMapsInput(trimmed);
+      if (resolved) {
+        setLatitude(resolved.lat);
+        setLongitude(resolved.lng);
+        if (resolved.placeName && !name.trim()) {
+          setName(resolved.placeName);
+          const detectedBrand = normalizeOsmBrand(
+            resolved.placeName,
+            resolved.placeName
+          );
+          if (detectedBrand !== "Bandeira Branca") {
+            setBrand(detectedBrand);
+          }
+        }
+        toast.success("Coordenadas extraídas do Google Maps!", {
+          description: resolved.placeName
+            ? `${resolved.placeName} (${resolved.lat}, ${resolved.lng})`
+            : `${resolved.lat}, ${resolved.lng}`,
+        });
+      } else if (looksLikeShortLink) {
+        toast.error("Não foi possível ler esse link curto.", {
+          description:
+            "Tente copiar as coordenadas tocando e segurando no pino do Google Maps.",
+        });
+      }
+    } catch {
+      if (looksLikeShortLink) {
+        toast.error("Tempo esgotado ao resolver o link do Google Maps.");
+      }
+    } finally {
+      setResolvingLink(false);
     }
   };
 
@@ -204,13 +240,14 @@ export default function GasStationsPage() {
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         try {
-          const found = await searchNearbyOsmStations(
-            pos.coords.latitude,
-            pos.coords.longitude,
-            5000
-          );
+          const { stations: found, error } = await searchStationsViaApi({
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+          });
           setDiscoverResults(found);
-          if (found.length === 0) {
+          if (error) {
+            setDiscoverError(error);
+          } else if (found.length === 0) {
             setDiscoverError(
               "Nenhum posto encontrado no OpenStreetMap em um raio de 5 km. Tente buscar pelo nome da cidade ou colar o link do Google Maps."
             );
@@ -239,22 +276,13 @@ export default function GasStationsPage() {
     setDiscoverLoading(true);
     setDiscoverError(null);
     try {
-      const geo = await geocodeCityOsm(discoverCityQuery.trim());
-      if (!geo) {
-        setDiscoverResults([]);
-        setDiscoverError(
-          "Cidade não encontrada. Tente incluir o estado (ex: Campinas, SP)."
-        );
-        return;
-      }
-      const found = await searchNearbyOsmStations(
-        geo.lat,
-        geo.lng,
-        7000,
-        discoverCityQuery.trim()
-      );
+      const { stations: found, error } = await searchStationsViaApi({
+        city: discoverCityQuery.trim(),
+      });
       setDiscoverResults(found);
-      if (found.length === 0) {
+      if (error) {
+        setDiscoverError(error);
+      } else if (found.length === 0) {
         setDiscoverError(
           "Nenhum posto mapeado no OpenStreetMap nessa região. Você pode cadastrar colando o link do Google Maps."
         );
@@ -605,12 +633,16 @@ export default function GasStationsPage() {
                   </span>
                 </label>
                 <div className="relative">
-                  <Link2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  {resolvingLink ? (
+                    <Loader2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-blue-600" />
+                  ) : (
+                    <Link2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  )}
                   <Input
                     type="text"
-                    placeholder="Cole o link do Google Maps ou -22.9055, -47.0608"
+                    placeholder="Cole o link do Google Maps (maps.app.goo.gl ou URL) ou coordenadas"
                     value={mapsLinkInput}
-                    onChange={(e) => handleMapsLinkChange(e.target.value)}
+                    onChange={(e) => void handleMapsLinkChange(e.target.value)}
                     className="border-0 bg-white pl-10 text-xs dark:bg-[#1B202E]"
                   />
                 </div>
