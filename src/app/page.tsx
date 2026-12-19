@@ -6,11 +6,8 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Car,
-  CheckCircle2,
-  Flame,
   Fuel,
   Gauge,
-  HelpCircle,
   History,
   ShieldAlert,
   Wrench,
@@ -44,22 +41,18 @@ const HEALTH_TONE_STYLES = {
   excellent: {
     stroke: "#10b981",
     text: "text-emerald-600 dark:text-emerald-400",
-    pill: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
   },
   good: {
     stroke: "#2563eb",
     text: "text-blue-600 dark:text-blue-400",
-    pill: "bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300",
   },
   attention: {
     stroke: "#f59e0b",
     text: "text-amber-600 dark:text-amber-400",
-    pill: "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
   },
   critical: {
     stroke: "#f43f5e",
     text: "text-rose-600 dark:text-rose-400",
-    pill: "bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300",
   },
 };
 
@@ -157,125 +150,79 @@ export default function OverviewPage() {
 
   return (
     <div className="space-y-4">
-      {/* Compact Vehicle Title, Odometer & Status Strip */}
-      <section className="flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-xl font-medium tracking-tight text-slate-600 sm:text-2xl dark:text-slate-300">
-            {garage.vehicle.brand} {garage.vehicle.model} {garage.vehicle.trim}{" "}
-            {garage.vehicle.year} — {garage.vehicle.engine}
-          </h1>
+      {/* Compact Vehicle Title & Odometer */}
+      <section className="space-y-1">
+        <h1 className="text-xl font-medium tracking-tight text-slate-600 sm:text-2xl dark:text-slate-300">
+          {garage.vehicle.brand} {garage.vehicle.model} {garage.vehicle.trim}{" "}
+          {garage.vehicle.year} — {garage.vehicle.engine}
+        </h1>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-baseline gap-2">
-              <span className="text-4xl font-semibold tracking-tight tabular-nums text-slate-950 dark:text-white">
-                {new Intl.NumberFormat("pt-BR").format(
-                  garage.vehicle.current_km
-                )}
-              </span>
-              <span className="text-sm font-medium text-slate-400">km</span>
-            </div>
-
-            {quickKmOpen ? (
-              <form
-                onSubmit={handleKmSubmit}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#F8F9FA] p-1 pl-3 dark:bg-[#131722]"
-              >
-                <Input
-                  type="number"
-                  autoFocus
-                  min={garage.vehicle.current_km}
-                  value={currentKmInput}
-                  onChange={(e) => {
-                    setKmInput(e.target.value);
-                    if (kmError) setKmError(null);
-                  }}
-                  aria-label="Novo odômetro"
-                  className="h-8 w-28 border-0 bg-transparent px-1 text-sm font-semibold tabular-nums shadow-none focus:bg-transparent focus:ring-0"
-                />
-                <Button
-                  type="submit"
-                  size="sm"
-                  className="h-8 rounded-full px-3 text-xs"
-                >
-                  Salvar
-                </Button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuickKmOpen(false);
-                    setKmInput(null);
-                    setKmError(null);
-                  }}
-                  title="Cancelar"
-                  className="flex h-7 w-7 items-center justify-center rounded-full text-slate-400 hover:bg-white hover:text-slate-700 dark:hover:bg-[#1B202E] cursor-pointer"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </form>
-            ) : (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setQuickKmOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#F8F9FA] px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-blue-600 hover:text-white dark:bg-[#131722] dark:text-slate-200 dark:hover:bg-blue-600 cursor-pointer"
-                >
-                  <Gauge className="h-3.5 w-3.5" />
-                  Atualizar km
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFuelModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3.5 py-1.5 text-xs font-semibold text-blue-700 transition hover:bg-blue-600 hover:text-white dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-600 dark:hover:text-white cursor-pointer"
-                >
-                  <Fuel className="h-3.5 w-3.5" />
-                  Abastecer
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Link href="/manutencoes">
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-semibold tabular-nums transition hover:opacity-90 ${HEALTH_TONE_STYLES[healthScore.tone].pill}`}
-            >
-              Saúde {healthScore.score}/100
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-baseline gap-2">
+            <span className="text-4xl font-semibold tracking-tight tabular-nums text-slate-950 dark:text-white">
+              {new Intl.NumberFormat("pt-BR").format(
+                garage.vehicle.current_km
+              )}
             </span>
-          </Link>
-          <Link href="/manutencoes?status=overdue">
-            <Badge variant={counts.overdue > 0 ? "danger" : "default"}>
-              <ShieldAlert className="h-3.5 w-3.5" />
-              {counts.overdue} Vencidos
-            </Badge>
-          </Link>
-          <Link href="/manutencoes?status=warning">
-            <Badge variant={counts.warning > 0 ? "warning" : "default"}>
-              <AlertTriangle className="h-3.5 w-3.5" />
-              {counts.warning} Atenção
-            </Badge>
-          </Link>
-          {counts.toVerify > 0 && (
-            <Link href="/manutencoes?status=to_verify">
-              <Badge variant="verify">
-                <HelpCircle className="h-3.5 w-3.5" />
-                {counts.toVerify} A verificar
-              </Badge>
-            </Link>
-          )}
-          <Link href="/manutencoes?status=ok">
-            <Badge variant="success">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              {counts.ok} Em dia
-            </Badge>
-          </Link>
-          {garage.vehicle.usage_profile === "severe" && (
-            <Link href="/veiculo">
-              <Badge variant="warning">
-                <Flame className="h-3.5 w-3.5" />
-                Uso severo
-              </Badge>
-            </Link>
+            <span className="text-sm font-medium text-slate-400">km</span>
+          </div>
+
+          {quickKmOpen ? (
+            <form
+              onSubmit={handleKmSubmit}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#F8F9FA] p-1 pl-3 dark:bg-[#131722]"
+            >
+              <Input
+                type="number"
+                autoFocus
+                min={garage.vehicle.current_km}
+                value={currentKmInput}
+                onChange={(e) => {
+                  setKmInput(e.target.value);
+                  if (kmError) setKmError(null);
+                }}
+                aria-label="Novo odômetro"
+                className="h-8 w-28 border-0 bg-transparent px-1 text-sm font-semibold tabular-nums shadow-none focus:bg-transparent focus:ring-0"
+              />
+              <Button
+                type="submit"
+                size="sm"
+                className="h-8 rounded-full px-3 text-xs"
+              >
+                Salvar
+              </Button>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuickKmOpen(false);
+                  setKmInput(null);
+                  setKmError(null);
+                }}
+                title="Cancelar"
+                className="flex h-7 w-7 items-center justify-center rounded-full text-slate-400 hover:bg-white hover:text-slate-700 dark:hover:bg-[#1B202E] cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </form>
+          ) : (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setQuickKmOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#F8F9FA] px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-blue-600 hover:text-white dark:bg-[#131722] dark:text-slate-200 dark:hover:bg-blue-600 cursor-pointer"
+              >
+                <Gauge className="h-3.5 w-3.5" />
+                Atualizar km
+              </button>
+              <button
+                type="button"
+                onClick={() => setFuelModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3.5 py-1.5 text-xs font-semibold text-blue-700 transition hover:bg-blue-600 hover:text-white dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-600 dark:hover:text-white cursor-pointer"
+              >
+                <Fuel className="h-3.5 w-3.5" />
+                Abastecer
+              </button>
+            </div>
           )}
         </div>
       </section>
