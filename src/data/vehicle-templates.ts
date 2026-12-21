@@ -27,15 +27,9 @@ export const PRESET_3D_MODELS: {
 }[] = [
   {
     id: "onix-2024",
-    label: "Chevrolet Onix (3D Alta Definição)",
+    label: "Chevrolet Onix (3D Otimizado)",
     vehicleType: "car",
     url: "/models/onix-2024.glb",
-  },
-  {
-    id: "onix-ltz",
-    label: "Hatchback Clássico (3D Alternativo)",
-    vehicleType: "car",
-    url: "/models/onix.glb",
   },
   {
     id: "none",

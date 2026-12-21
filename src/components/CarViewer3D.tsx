@@ -15,6 +15,7 @@ import {
   Html,
   Lightformer,
   OrbitControls,
+  PerformanceMonitor,
   useGLTF,
 } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
@@ -246,31 +247,43 @@ function RegionHighlight({
 }) {
   const color = STATUS_HEX_COLORS[status];
   const groupRef = useRef<THREE.Group | null>(null);
+  const animatedMeshesRef = useRef<THREE.Mesh[]>([]);
   const elapsedRef = useRef(0);
+
+  // Cache animated mesh refs once per region mount instead of calling traverse() every frame
+  useEffect(() => {
+    const meshes: THREE.Mesh[] = [];
+    groupRef.current?.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        meshes.push(obj as THREE.Mesh);
+      }
+    });
+    animatedMeshesRef.current = meshes;
+  }, [region, customPos]);
 
   // Smooth pulse (scale) + blink (opacity) animation; faster for overdue/warning
   useFrame((_, delta) => {
-    if (!groupRef.current) return;
+    const meshes = animatedMeshesRef.current;
+    if (meshes.length === 0) return;
     const speed = status === "overdue" ? 5.2 : status === "warning" ? 3.8 : 2.6;
     elapsedRef.current += delta * speed;
     const wave = (Math.sin(elapsedRef.current) + 1) / 2; // 0..1
 
     const pulseScale = 1 + wave * 0.06;
-    groupRef.current.traverse((obj) => {
-      const mesh = obj as THREE.Mesh;
-      if (mesh.isMesh) {
-        const mat = mesh.material as THREE.MeshBasicMaterial;
-        const baseOpacity = (mesh.userData.baseOpacity as number | undefined) ?? 0.85;
-        mat.opacity = baseOpacity * (0.35 + wave * 0.65);
+    for (let i = 0; i < meshes.length; i++) {
+      const mesh = meshes[i];
+      const mat = mesh.material as THREE.MeshBasicMaterial;
+      const baseOpacity =
+        (mesh.userData.baseOpacity as number | undefined) ?? 0.85;
+      mat.opacity = baseOpacity * (0.35 + wave * 0.65);
 
-        if (mesh.userData.pulse) {
-          const sx = (mesh.userData.baseScaleX as number | undefined) ?? 1;
-          const sy = (mesh.userData.baseScaleY as number | undefined) ?? 1;
-          const sz = (mesh.userData.baseScaleZ as number | undefined) ?? 1;
-          mesh.scale.set(sx * pulseScale, sy * pulseScale, sz * pulseScale);
-        }
+      if (mesh.userData.pulse) {
+        const sx = (mesh.userData.baseScaleX as number | undefined) ?? 1;
+        const sy = (mesh.userData.baseScaleY as number | undefined) ?? 1;
+        const sz = (mesh.userData.baseScaleZ as number | undefined) ?? 1;
+        mesh.scale.set(sx * pulseScale, sy * pulseScale, sz * pulseScale);
       }
-    });
+    }
   });
 
   if (region === "wheels") {
@@ -500,11 +513,13 @@ function OnixModel({
   const gltf = useGLTF(modelUrl, DRACO_PATH);
   const [rotXDeg, rotYDeg, rotZDeg] = modelRotation;
 
-  const { normalizedScene, fitScale, fitOffset } = useMemo(() => {
+  const { normalizedScene, fitScale, fitOffset, disposables } = useMemo(() => {
     const clone = gltf.scene.clone(true);
     const targetColor = paintHex ? new THREE.Color(paintHex) : null;
+    const clonedGeometries: THREE.BufferGeometry[] = [];
+    const clonedMaterials: THREE.Material[] = [];
 
-    // 1. Remove embedded lights and stray off-center helper nodes (GLTFLoader renames "Node 1" -> "Node_1")
+    // 1. Remove embedded lights and stray off-center helper nodes (fallback for custom user .glb uploads)
     clone.updateMatrixWorld(true);
     const nodesToRemove: THREE.Object3D[] = [];
     clone.traverse((child) => {
@@ -530,73 +545,107 @@ function OnixModel({
       node.parent?.remove(node);
     }
 
-    // 2. Recolor compatible white car paint vertices (COLOR_0) when paintHex is selected, polish glass & compute normals
+    // 2. Only clone geometries/materials when we actually modify them (saves RAM/VRAM & CPU on mobile).
+    // The bundled onix-2024.glb already has pre-baked smooth NORMAL attributes.
     clone.traverse((child) => {
       const mesh = child as THREE.Mesh;
       if (!mesh.isMesh) return;
       mesh.castShadow = false;
       mesh.receiveShadow = false;
 
-      if (mesh.geometry) {
-        const geom = mesh.geometry.clone();
-        if (!geom.attributes.normal) {
-          geom.computeVertexNormals();
-        }
+      const srcGeom = mesh.geometry;
+      if (!srcGeom) return;
 
-        const mat = (
-          Array.isArray(mesh.material) ? mesh.material[0] : mesh.material
-        ) as THREE.MeshStandardMaterial | undefined;
+      const mat = (
+        Array.isArray(mesh.material) ? mesh.material[0] : mesh.material
+      ) as THREE.MeshStandardMaterial | undefined;
 
-        const isTransparentGlass = Boolean(
-          mat &&
-            (mat.transparent || (mat.opacity !== undefined && mat.opacity < 0.7))
-        );
-        const hasTexture = Boolean(mat && mat.map);
-
-        if (
-          targetColor &&
+      const isTransparentGlass = Boolean(
+        mat &&
+          (mat.transparent || (mat.opacity !== undefined && mat.opacity < 0.7))
+      );
+      const hasTexture = Boolean(mat && mat.map);
+      const needsNormals = !srcGeom.attributes.normal;
+      const canCheckRecolor = Boolean(
+        targetColor &&
           !isTransparentGlass &&
           !hasTexture &&
-          geom.attributes.color
-        ) {
-          const colorAttr = geom.attributes.color;
-          let recoloredAny = false;
+          srcGeom.attributes.color
+      );
+
+      if (needsNormals || canCheckRecolor) {
+        let shouldCloneGeom = needsNormals;
+        if (!shouldCloneGeom && canCheckRecolor) {
+          // Quick scan to avoid cloning geometry if no white paint vertices exist in this mesh
+          const colorAttr = srcGeom.attributes.color;
           for (let i = 0; i < colorAttr.count; i++) {
             const r = colorAttr.getX(i);
             const g = colorAttr.getY(i);
             const b = colorAttr.getZ(i);
-            const max = Math.max(r, g, b);
-            const min = Math.min(r, g, b);
-            if (r > 0.76 && g > 0.76 && b > 0.76 && max - min < 0.12) {
-              colorAttr.setXYZ(
-                i,
-                targetColor.r,
-                targetColor.g,
-                targetColor.b
-              );
-              recoloredAny = true;
+            if (
+              r > 0.76 &&
+              g > 0.76 &&
+              b > 0.76 &&
+              Math.max(r, g, b) - Math.min(r, g, b) < 0.12
+            ) {
+              shouldCloneGeom = true;
+              break;
             }
           }
-          if (recoloredAny) {
-            colorAttr.needsUpdate = true;
-            if (mat) {
-              const nextMat = mat.clone();
-              nextMat.metalness = 0.35;
-              nextMat.roughness = 0.28;
-              mesh.material = nextMat;
-            }
-          }
-        } else if (isTransparentGlass && mat) {
-          const glassMat = mat.clone();
-          glassMat.color = new THREE.Color("#1e293b");
-          glassMat.opacity = Math.max(0.35, Math.min(0.6, mat.opacity ?? 0.45));
-          glassMat.roughness = 0.08;
-          glassMat.metalness = 0.2;
-          glassMat.transparent = true;
-          mesh.material = glassMat;
         }
 
-        mesh.geometry = geom;
+        if (shouldCloneGeom) {
+          const geom = srcGeom.clone();
+          clonedGeometries.push(geom);
+
+          if (needsNormals) {
+            geom.computeVertexNormals();
+          }
+
+          if (canCheckRecolor && targetColor) {
+            const colorAttr = geom.attributes.color;
+            let recoloredAny = false;
+            for (let i = 0; i < colorAttr.count; i++) {
+              const r = colorAttr.getX(i);
+              const g = colorAttr.getY(i);
+              const b = colorAttr.getZ(i);
+              const max = Math.max(r, g, b);
+              const min = Math.min(r, g, b);
+              if (r > 0.76 && g > 0.76 && b > 0.76 && max - min < 0.12) {
+                colorAttr.setXYZ(
+                  i,
+                  targetColor.r,
+                  targetColor.g,
+                  targetColor.b
+                );
+                recoloredAny = true;
+              }
+            }
+            if (recoloredAny) {
+              colorAttr.needsUpdate = true;
+              if (mat) {
+                const nextMat = mat.clone();
+                nextMat.metalness = 0.35;
+                nextMat.roughness = 0.28;
+                clonedMaterials.push(nextMat);
+                mesh.material = nextMat;
+              }
+            }
+          }
+
+          mesh.geometry = geom;
+        }
+      }
+
+      if (isTransparentGlass && mat) {
+        const glassMat = mat.clone();
+        glassMat.color = new THREE.Color("#1e293b");
+        glassMat.opacity = Math.max(0.35, Math.min(0.6, mat.opacity ?? 0.45));
+        glassMat.roughness = 0.08;
+        glassMat.metalness = 0.2;
+        glassMat.transparent = true;
+        clonedMaterials.push(glassMat);
+        mesh.material = glassMat;
       }
     });
 
@@ -623,8 +672,21 @@ function OnixModel({
       normalizedScene: clone,
       fitScale: computedScale,
       fitOffset: offset,
+      disposables: { geometries: clonedGeometries, materials: clonedMaterials },
     };
   }, [gltf.scene, paintHex, rotXDeg, rotYDeg, rotZDeg]);
+
+  // Free cloned GPU buffers and materials whenever paint/model/rotation changes or component unmounts
+  useEffect(() => {
+    return () => {
+      for (const geom of disposables.geometries) {
+        geom.dispose();
+      }
+      for (const mat of disposables.materials) {
+        mat.dispose();
+      }
+    };
+  }, [disposables]);
 
   const handleMeshClick = (e: ThreeEvent<MouseEvent>) => {
     if (!placingHotspot) return;
@@ -673,15 +735,15 @@ function OnixModel({
                 aria-label={`${spot.label}: ${regionItems.length} itens (${STATUS_LABELS[worstStatus]})`}
                 className="group relative flex h-10 w-10 items-center justify-center cursor-pointer select-none focus:outline-none"
               >
-                {/* Delicate minimalist precision pin (1:1 crisp CSS pixels) */}
+                {/* Delicate minimalist precision pin (static rings avoid CSS compositor jank over WebGL) */}
                 {worstStatus !== "ok" && !isSelected && (
                   <span
-                    className={`absolute h-5 w-5 animate-ping rounded-full opacity-45 ${dotColor}`}
+                    className={`absolute h-6 w-6 rounded-full opacity-25 ${dotColor}`}
                   />
                 )}
 
                 <span
-                  className={`relative flex h-3.5 w-3.5 items-center justify-center rounded-full border-2 border-white shadow-[0_2px_8px_rgba(0,0,0,0.28)] transition-all duration-200 ${
+                  className={`relative flex h-3.5 w-3.5 items-center justify-center rounded-full border-2 border-white shadow-[0_2px_8px_rgba(0,0,0,0.28)] transition-transform duration-200 ${
                     isSelected
                       ? "scale-125 bg-blue-600 ring-4 ring-blue-500/35"
                       : `${dotColor} ring-4 ${ringColor} group-hover:scale-125`
@@ -690,12 +752,12 @@ function OnixModel({
                   <span className="h-1 w-1 rounded-full bg-white" />
                 </span>
 
-                {/* Progressive-disclosure micro-callout */}
+                {/* Progressive-disclosure micro-callout (solid translucent bg avoids backdrop-blur cost over WebGL) */}
                 <div
-                  className={`pointer-events-none absolute bottom-full mb-1 flex items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-semibold shadow-lg backdrop-blur-md transition-all duration-200 ${
+                  className={`pointer-events-none absolute bottom-full mb-1 flex items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-semibold shadow-lg transition-all duration-200 ${
                     isSelected
-                      ? "translate-y-0 scale-100 opacity-100 border-blue-500/40 bg-slate-950/90 text-white"
-                      : "translate-y-1 scale-95 opacity-0 group-hover:translate-y-0 group-hover:scale-100 group-hover:opacity-100 border-white/15 bg-slate-950/85 text-white"
+                      ? "translate-y-0 scale-100 opacity-100 border-blue-500/40 bg-slate-950/95 text-white"
+                      : "translate-y-1 scale-95 opacity-0 group-hover:translate-y-0 group-hover:scale-100 group-hover:opacity-100 border-white/15 bg-slate-950/90 text-white"
                   }`}
                 >
                   <span className={`h-2 w-2 rounded-full ${dotColor}`} />
@@ -774,6 +836,7 @@ export function CarViewer3D({
   const [isLoaded, setIsLoaded] = useState(false);
   const [isAnimatingCamera, setIsAnimatingCamera] = useState(false);
   const [isInViewport, setIsInViewport] = useState(true);
+  const [perfDpr, setPerfDpr] = useState<number>(1);
   const [resetSignal, setResetSignal] = useState(0);
   const [idbResolvedUrl, setIdbResolvedUrl] = useState<string | null>(null);
   const [calibrating, setCalibrating] = useState(false);
@@ -1219,7 +1282,7 @@ export function CarViewer3D({
         <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3">
           <div className="h-9 w-9 animate-spin rounded-full border-2 border-slate-200 border-t-blue-600 dark:border-slate-700" />
           <p className="text-sm font-medium text-slate-500">
-            Carregando Onix 3D em alta definição...
+            Carregando veículo 3D...
           </p>
         </div>
       )}
@@ -1233,20 +1296,43 @@ export function CarViewer3D({
               ? "always"
               : "demand"
           }
-          dpr={[1, 1.5]}
+          dpr={perfDpr}
           camera={{ position: HERO_CAMERA.position, fov: 30 }}
           gl={{
             antialias: true,
             alpha: true,
             powerPreference: "high-performance",
           }}
-          onCreated={() => setIsLoaded(true)}
+          onCreated={() => {
+            setIsLoaded(true);
+            if (typeof window !== "undefined") {
+              if (window.innerWidth >= 768) {
+                setPerfDpr(Math.min(window.devicePixelRatio || 1, 1.5));
+              }
+              if (
+                window.matchMedia("(prefers-reduced-motion: reduce)").matches
+              ) {
+                setRotateDirection(0);
+              }
+            }
+          }}
         >
+          {/* Adaptive DPR: automatically lowers internal resolution if frame rate dips on weaker GPUs */}
+          <PerformanceMonitor
+            onDecline={() => setPerfDpr((curr) => Math.min(curr, 1))}
+            onFallback={() => setPerfDpr(0.85)}
+            onIncline={() => {
+              if (typeof window !== "undefined" && window.innerWidth >= 768) {
+                setPerfDpr(Math.min(window.devicePixelRatio || 1, 1.5));
+              }
+            }}
+          />
+
           <ambientLight intensity={0.9} />
           <directionalLight position={[6, 8, 6]} intensity={1.55} />
           <directionalLight position={[-5, 4, -4]} intensity={0.6} />
 
-          <Environment resolution={128}>
+          <Environment resolution={64}>
             <Lightformer
               form="rect"
               intensity={2.4}

@@ -51,12 +51,16 @@ function createInitialDemoMultiState(): MultiGarageState {
 }
 
 function normalizeVehicle(v: VehicleRow): Vehicle {
-  const modelUrl =
+  const rawModelUrl =
     v.model_url !== undefined
       ? v.model_url
       : v.vehicle_type === "motorcycle"
         ? null
         : "/models/onix-2024.glb";
+
+  // Redirect legacy unoptimized /models/onix.glb to the lightweight optimized model
+  const modelUrl =
+    rawModelUrl === "/models/onix.glb" ? "/models/onix-2024.glb" : rawModelUrl;
 
   const paintHex =
     v.paint_hex !== undefined
