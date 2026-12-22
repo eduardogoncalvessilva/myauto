@@ -1,5 +1,5 @@
 -- Schema completo para MyAuto (Garagem Pessoal) no Supabase
--- Tabelas: vehicles, maintenance_items, maintenance_logs, fuel_logs, saved_parts, saved_contacts
+-- Tabelas: vehicles, maintenance_items, maintenance_logs, gas_stations, fuel_logs, saved_parts, saved_contacts
 -- Todas com Row Level Security (RLS) restrito ao proprietário autenticado.
 
 create extension if not exists "pgcrypto";
@@ -66,7 +66,21 @@ create table if not exists public.maintenance_logs (
   created_at timestamptz not null default now()
 );
 
--- 4. Tabela de Abastecimentos (suporta Gasolina, Etanol e Mistura Flex)
+-- 4. Tabela de Postos de Combustível (compartilhados entre veículos do usuário)
+create table if not exists public.gas_stations (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  name text not null,
+  brand text not null default '',
+  city text not null default '',
+  neighborhood text not null default '',
+  notes text not null default '',
+  latitude double precision,
+  longitude double precision,
+  created_at timestamptz not null default now()
+);
+
+-- 5. Tabela de Abastecimentos (suporta Gasolina, Etanol e Mistura Flex)
 create table if not exists public.fuel_logs (
   id uuid primary key default gen_random_uuid(),
   vehicle_id uuid not null references public.vehicles(id) on delete cascade,
@@ -85,21 +99,7 @@ create table if not exists public.fuel_logs (
   created_at timestamptz not null default now()
 );
 
--- 5. Tabela de Postos de Combustível (compartilhados entre veículos do usuário)
-create table if not exists public.gas_stations (
-  id uuid primary key default gen_random_uuid(),
-  owner_id uuid not null references auth.users(id) on delete cascade,
-  name text not null,
-  brand text not null default '',
-  city text not null default '',
-  neighborhood text not null default '',
-  notes text not null default '',
-  latitude double precision,
-  longitude double precision,
-  created_at timestamptz not null default now()
-);
-
--- 5. Tabela de Guia de Peças Compatíveis
+-- 6. Tabela de Guia de Peças Compatíveis
 create table if not exists public.saved_parts (
   id uuid primary key default gen_random_uuid(),
   vehicle_id uuid not null references public.vehicles(id) on delete cascade,
@@ -109,7 +109,7 @@ create table if not exists public.saved_parts (
   created_at timestamptz not null default now()
 );
 
--- 6. Tabela de Contatos de Emergência e Oficinas
+-- 7. Tabela de Contatos de Emergência e Oficinas
 create table if not exists public.saved_contacts (
   id uuid primary key default gen_random_uuid(),
   vehicle_id uuid not null references public.vehicles(id) on delete cascade,
